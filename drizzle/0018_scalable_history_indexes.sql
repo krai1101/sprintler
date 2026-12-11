@@ -1,0 +1,2 @@
+CREATE INDEX "issue_children_page_idx" ON "sprintler"."issue" USING btree ("project_id","parent_id","number") WHERE "sprintler"."issue"."parent_id" is not null;--> statement-breakpoint
+CREATE INDEX "sprint_completed_page_idx" ON "sprintler"."sprint" USING btree ("project_id","completed_at","id") WHERE "sprintler"."sprint"."phase" = 'completed';

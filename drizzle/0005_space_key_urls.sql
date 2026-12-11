@@ -1,0 +1,1 @@
+ALTER TABLE "sprintler"."project" ALTER COLUMN "slug" DROP NOT NULL;

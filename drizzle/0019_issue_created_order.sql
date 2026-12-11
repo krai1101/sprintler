@@ -1,0 +1,1 @@
+CREATE INDEX "issue_project_created_idx" ON "sprintler"."issue" USING btree ("project_id","created_at","number");

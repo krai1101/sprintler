@@ -1,0 +1,6 @@
+DROP INDEX "sprintler"."custom_issue_type_workspace_name_idx";--> statement-breakpoint
+ALTER TABLE "sprintler"."custom_issue_type" ADD COLUMN "project_id" uuid;--> statement-breakpoint
+ALTER TABLE "sprintler"."custom_issue_type" ADD CONSTRAINT "custom_issue_type_project_fk" FOREIGN KEY ("workspace_id","project_id") REFERENCES "sprintler"."project"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "custom_issue_type_project_name_idx" ON "sprintler"."custom_issue_type" USING btree ("project_id",lower("name")) WHERE "sprintler"."custom_issue_type"."deleted_at" is null and "sprintler"."custom_issue_type"."project_id" is not null;--> statement-breakpoint
+CREATE INDEX "custom_issue_type_project_idx" ON "sprintler"."custom_issue_type" USING btree ("project_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "custom_issue_type_workspace_name_idx" ON "sprintler"."custom_issue_type" USING btree ("workspace_id",lower("name")) WHERE "sprintler"."custom_issue_type"."deleted_at" is null and "sprintler"."custom_issue_type"."project_id" is null;

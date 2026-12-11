@@ -1,0 +1,2 @@
+ALTER TABLE "sprintler"."custom_issue_type" ADD COLUMN "description" text DEFAULT '' NOT NULL;--> statement-breakpoint
+ALTER TABLE "sprintler"."custom_issue_type" ADD COLUMN "icon" text DEFAULT 'check' NOT NULL;

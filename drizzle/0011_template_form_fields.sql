@@ -1,0 +1,2 @@
+ALTER TABLE "sprintler"."issue_template" ADD COLUMN "summary" text DEFAULT '' NOT NULL;--> statement-breakpoint
+ALTER TABLE "sprintler"."issue_template" ADD COLUMN "form_fields" jsonb DEFAULT '[]'::jsonb NOT NULL;

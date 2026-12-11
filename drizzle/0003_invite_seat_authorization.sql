@@ -1,0 +1,1 @@
+ALTER TABLE "sprintler"."invitation" ADD COLUMN "seat_authorized" boolean DEFAULT false NOT NULL;
