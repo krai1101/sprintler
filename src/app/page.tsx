@@ -15,7 +15,7 @@ export default function HomePage() {
               Plan sprints, track issues, and see what shipped. Run Scrum with a backlog or keep work moving on a Kanban board.
             </p>
             <div className="grid justify-items-start gap-2">
-              <Link href="/sign-up" className={buttonVariants({ size: "lg" })}>Create an account</Link>
+              <Link href="/sign-up" className={buttonVariants({ size: "lg" })}>Start free trial</Link>
             </div>
           </div>
           <IssuePreview />
