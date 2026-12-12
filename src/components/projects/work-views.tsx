@@ -102,7 +102,7 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
   }
 
   return (
-    <div role="region" aria-label="Issue board" tabIndex={0} className="relative grid min-h-32 w-full min-w-0 flex-1 auto-cols-[min(82vw,19rem)] grid-flow-col grid-rows-[minmax(0,1fr)] gap-2.5 overflow-x-auto overflow-y-hidden pb-1 focus-visible:outline-2 focus-visible:outline-ring sm:auto-cols-[clamp(17rem,calc((100%_-_1.25rem)/3),22rem)]">
+    <div role="region" aria-label="Issue board" tabIndex={0} className="relative grid min-h-32 w-full min-w-0 flex-1 auto-cols-[min(82vw,19rem)] grid-flow-col grid-rows-[minmax(0,1fr)] items-start gap-2.5 overflow-x-auto overflow-y-hidden pb-1 focus-visible:outline-2 focus-visible:outline-ring sm:auto-cols-[clamp(17rem,calc((100%_-_1.25rem)/3),22rem)]">
       {data.statuses.filter(({ id }) => !hiddenIds.has(id)).map((column) => {
         const rows = issuesByStatus.get(column.id) ?? [];
         return (
@@ -111,7 +111,7 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
             aria-label={column.name + " column"}
             onDragOver={(event) => allowDrop(event, column.id)}
             onDrop={(event) => drop(event, column.id, null)}
-            className={cn("flex min-h-0 min-w-0 flex-col rounded-lg bg-muted/40 transition-colors", dragColumn === column.id && "bg-action/8 ring-1 ring-inset ring-action/45")}
+            className={cn("flex max-h-full min-h-20 min-w-0 flex-col rounded-lg bg-muted/40 transition-colors", dragColumn === column.id && "bg-action/8 ring-1 ring-inset ring-action/45")}
           >
             <header className="flex min-h-12 shrink-0 items-center gap-2 px-3">
               <IssueStatusMark category={column.category} name={column.name} decorative className="shrink-0" />
@@ -163,7 +163,7 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
           </section>
         );
       })}
-      {hiddenColumns.length > 0 && <details open className="min-h-0 overflow-y-auto rounded-lg bg-muted/25 px-2 pb-2">
+      {hiddenColumns.length > 0 && <details open className="max-h-full overflow-y-auto rounded-lg bg-muted/25 px-2 pb-2">
         <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-1.5 font-medium"><IconChevronDown className="size-3.5 text-muted-foreground" aria-hidden /> Hidden columns</summary>
         <ul className="grid gap-1.5">
           {hiddenColumns.map((column) => <li key={column.id}>

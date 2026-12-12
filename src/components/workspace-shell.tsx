@@ -20,7 +20,6 @@ import { apiRequest } from "@/lib/http";
 import { workspaceQueryKey } from "@/lib/project-queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { settingsHref, settingsOrigin } from "@/lib/settings-navigation";
-import { recentSpaceLimit, useRecentSpaces } from "@/lib/use-recent-spaces";
 import { cn } from "@/lib/utils";
 
 type Workspace = { id: string; slug: string; name: string };
@@ -154,18 +153,7 @@ export function WorkspaceShell({ userId, workspace, workspaces, projects, canCre
   });
   const activeProject = selectedProject ?? activeLookup.data?.projects[0];
   const contentPath = activeProject ? spacePath(workspace.slug, activeProject.key) : pathname;
-  const recentIds = useRecentSpaces(activeProject?.id);
-  const missingIds = recentIds.filter((id) => id !== activeProject?.id && !projects.some((project) => project.id === id)
-    && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)).slice(0, 40).sort().join(",");
-  const recentLookup = useQuery({
-    queryKey: [...workspaceQueryKey(userId, workspace.id), "recent-spaces", missingIds],
-    enabled: canRead && projects.length === 5 && Boolean(missingIds),
-    queryFn: ({ signal }) => apiRequest<{ projects: Project[] }>(`/api/workspaces/${workspace.id}/projects?${new URLSearchParams({ ids: missingIds })}`, { signal }),
-  });
-  const projectById = new Map([...projects, ...recentLookup.data?.projects ?? [], ...activeProject ? [activeProject] : []].map((project) => [project.id, project]));
-  const orderedIds = [...(activeProject ? [activeProject.id] : []), ...recentIds, ...projects.map(({ id }) => id)];
-  const visibleProjects = [...new Set(orderedIds)].map((id) => projectById.get(id))
-    .filter((project) => project !== undefined).slice(0, recentSpaceLimit);
+  const visibleProjects = activeProject && !selectedProject ? [...projects, activeProject] : projects;
   const createIn = pathname.startsWith(base + "/") ? activeProject : projects.length === 1 ? projects[0] : undefined;
   const spaceQuery = useDebouncedValue(spaceSearch.trim(), 200);
   const createChoices = useQuery({
