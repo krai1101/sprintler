@@ -1,8 +1,6 @@
 # Sprintler
 
-See the [product and launch plan](docs/product.md), [feature specification](docs/features.md), and [Jira and open-source feature research](docs/feature-research.md).
-
-The [screen specifications](docs/ui/screens/README.md) document each app view and its acceptance checks.
+Sprintler is an issue tracker and sprint planner for software teams.
 
 Run these commands from the repository root:
 
