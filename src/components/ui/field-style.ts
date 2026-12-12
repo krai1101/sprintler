@@ -1,0 +1,2 @@
+export const fieldSurface = "rounded-md border border-input bg-card text-foreground transition-[border-color] outline-hidden enabled:hover:not-focus-visible:not-aria-invalid:border-muted-foreground/65 focus-visible:border-ring aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive disabled:opacity-50";
+export const fieldTextSize = "text-base md:text-(length:--text-compact)";

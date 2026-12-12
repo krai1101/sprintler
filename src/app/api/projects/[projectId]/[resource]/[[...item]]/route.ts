@@ -2,7 +2,7 @@ import { accountEmailSchema, ApiError, apiJson, apiResponse, apiUser, idParam, j
 import { z } from "zod";
 import { activeSpaceLabelCount, archiveCatalogEntry, catalogPageInput, changeSpaceIssueType, issueTypeInput, labelSearchInput, readSpaceCatalog, searchLabels } from "@/server/issue-catalog";
 import { parseIssueNumber } from "@/lib/organization-paths";
-import { addComment, changeComment, commentUpdate, createIssues, deleteIssue, issuePatch, issueSearch, issueSection, issueSectionQuery, moveIssuesToSprint, newComment, newIssue, readIssue, readIssueSection, searchIssues, sprintMove, updateIssue } from "@/server/issues";
+import { addComment, changeComment, commentUpdate, createIssues, deleteIssue, issuePatch, issueSearch, issueSection, issueSectionQuery, moveIssuesToSprint, newComment, newIssue, readCommentReplies, readIssue, readIssueSection, searchIssues, sprintMove, updateIssue } from "@/server/issues";
 import { addSpaceMember, assigneeSearch, changeColumn, changeSpaceMember, columnInput, columnUpdate, leaveSpace, listStatuses, memberListInput, projectAccess, readSpacePeople, searchAssignees, spaceMemberCounts, spaceMemberInput } from "@/server/projects";
 import { csvInput, exportProject, processImport } from "@/server/portability";
 import { changeSprint, createSprint, deleteSprint, listCompletedSprints, newSprint, readSprint, sprintChange } from "@/server/sprints";
@@ -15,8 +15,13 @@ async function dispatch(request: Request, context: Context) {
   const project = idParam(projectId);
   const [id, child, childId] = item;
   if (resource === "issues" && id && child === "comments" && childId && item.length === 3) {
+    if (request.method === "GET") {
+      const input = issueSectionQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+      if (!input.success) throw new ApiError(400, "Invalid reply page.");
+      return apiJson(await readCommentReplies(user.id, project, idParam(id), idParam(childId), input.data.page));
+    }
     if (request.method === "PATCH") {
-      return apiJson(await changeComment(user.id, project, idParam(id), idParam(childId), await jsonInput(request, commentUpdate, 64_000)));
+      return apiJson(await changeComment(user.id, project, idParam(id), idParam(childId), await jsonInput(request, commentUpdate, 128_000)));
     }
     if (request.method === "DELETE") {
       return apiJson(await changeComment(user.id, project, idParam(id), idParam(childId)));
@@ -105,8 +110,8 @@ async function dispatch(request: Request, context: Context) {
       return apiJson({ issue }, 201);
     }
     if (request.method === "POST" && id && child === "comments") {
-      const { body } = await jsonInput(request, newComment, 32_000);
-      const comment = await addComment(user.id, project, idParam(id), body);
+      const input = await jsonInput(request, newComment, 64_000);
+      const comment = await addComment(user.id, project, idParam(id), input);
       return apiJson({ comment: { ...comment, author: user.name } }, 201);
     }
     if (id && !child) {

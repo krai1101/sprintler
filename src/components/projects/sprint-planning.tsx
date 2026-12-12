@@ -86,12 +86,12 @@ export function SprintDialog({ data, mode, close, mutate, onSuccess }: {
             <label className="grid gap-1.5 text-sm font-medium">Start date<Input name="startsOn" type="date" required={mode.kind === "start"} defaultValue={record?.startsOn ?? (mode.kind === "start" ? today() : "")} /></label>
             <label className="grid gap-1.5 text-sm font-medium">End date<Input name="endsOn" type="date" required={mode.kind === "start"} defaultValue={record?.endsOn ?? (mode.kind === "start" ? today(14) : "")} /></label>
           </div>}
-          {needResults && (isFetching || loadError || !details) && (loadError && !isFetching
+          {needResults && loadError && !isFetching
             ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
               <p role="alert" className="text-sm text-destructive">{errorMessage(loadError)}</p>
               <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button>
             </div>
-            : <LoadingStatus label="Loading sprint results" className="py-5" />)}
+            : needResults && !details && <LoadingStatus label="Loading sprint results" className="py-5" />}
           {details && <>
             <div className="flex flex-wrap gap-2">
               <Badge variant="secondary">{details.totals.done} completed</Badge>

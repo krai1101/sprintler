@@ -95,7 +95,7 @@ function IssueActionItems({ data, issue, actions, pending, planningItems }: Menu
         <DropdownMenuSubContent>
           <DropdownMenuRadioGroup value={issue.statusId} onValueChange={(statusId) => update(issue.id, { statusId })}>
             {data.statuses.map((status) => <DropdownMenuRadioItem key={status.id} value={status.id} closeOnClick>
-              <IssueStatusMark category={status.category} name="" />{status.name}
+              <IssueStatusMark category={status.category} name={status.name} decorative />{status.name}
             </DropdownMenuRadioItem>)}
           </DropdownMenuRadioGroup>
         </DropdownMenuSubContent>

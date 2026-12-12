@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { SelectOptions } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { apiRequest, errorMessage } from "@/lib/http";
 import { issueTypeColors, issueTypeIconChoices, issueTypeIcons, type CustomIssueType, type IssueTypeIcon } from "@/lib/issue-catalog";
 import { workspaceQueryKey, type ProjectQueryScope } from "@/lib/project-queries";
@@ -203,9 +204,9 @@ function TypeIconPicker({ icon, savedIcon, color, setIcon, setColor, disabled }:
   const icons = saved ? [...issueTypeIconChoices, saved] : issueTypeIconChoices;
   const tile = "w-full min-w-0 p-0 aria-pressed:bg-accent aria-pressed:border-border";
   return <Popover.Root>
-    <Popover.Trigger render={<Button type="button" variant="outline" size="icon" aria-label="Choose icon and color" title="Choose icon and color" disabled={disabled} />}>
+    <ActionTooltip label="Choose icon and color" render={<Popover.Trigger render={<Button type="button" variant="outline" size="icon" aria-label="Choose icon and color" disabled={disabled} />}>
       <CustomTypeIcon icon={icon} color={color} />
-    </Popover.Trigger>
+    </Popover.Trigger>} />
     <Popover.Portal>
       <Popover.Positioner align="start" sideOffset={5} className="z-[60]">
         <Popover.Popup aria-label="Label appearance"
@@ -213,19 +214,19 @@ function TypeIconPicker({ icon, savedIcon, color, setIcon, setColor, disabled }:
           <div role="group" aria-label="Icons" className="grid gap-1">
             <p className="px-1 text-xs font-medium text-muted-foreground">Icon</p>
             <div className="grid grid-cols-6 gap-1">
-              {icons.map((entry) => <Button key={entry.value} type="button" variant="ghost" size="icon-sm"
-                aria-label={entry.label} aria-pressed={entry.value === icon} title={entry.label} className={tile} disabled={disabled}
-                onClick={() => setIcon(entry.value)}><CustomTypeIcon icon={entry.value} color={color} /></Button>)}
+              {icons.map((entry) => <ActionTooltip key={entry.value} label={entry.label} render={<Button type="button" variant="ghost" size="icon-sm"
+                aria-label={entry.label} aria-pressed={entry.value === icon} className={tile} disabled={disabled}
+                onClick={() => setIcon(entry.value)}><CustomTypeIcon icon={entry.value} color={color} /></Button>} />)}
             </div>
           </div>
           <div role="group" aria-label="Colors" className="mt-2 grid gap-1 border-t pt-2">
             <p className="px-1 text-xs font-medium text-muted-foreground">Color</p>
             <div className="grid grid-cols-6 gap-1">
-              {issueTypeColors.map((entry) => <Button key={entry.value} type="button" variant="ghost" size="icon-sm"
-                aria-label={entry.label} aria-pressed={entry.value === color} title={entry.label} className={tile} disabled={disabled}
+              {issueTypeColors.map((entry) => <ActionTooltip key={entry.value} label={entry.label} render={<Button type="button" variant="ghost" size="icon-sm"
+                aria-label={entry.label} aria-pressed={entry.value === color} className={tile} disabled={disabled}
                 onClick={() => setColor(entry.value)}>
                 <span aria-hidden className="size-3 rounded-full" style={{ backgroundColor: entry.value }} />
-              </Button>)}
+              </Button>} />)}
             </div>
           </div>
         </Popover.Popup>

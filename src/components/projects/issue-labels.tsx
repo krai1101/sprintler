@@ -19,7 +19,7 @@ export function IssueLabelChips({ labels, limit, className, children }: { labels
   if (!labels.length && !children) return null;
   const visible = labels.slice(0, limit ?? labels.length);
   return <span className={cn("flex min-w-0 flex-wrap items-center gap-1 text-xs", className)}>
-    {visible.map((label) => <span key={label.id}
+    {visible.map((label) => <span key={label.id} data-slot="issue-label-chip"
       className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border bg-background px-1.5 py-0.5 text-muted-foreground">
       <CustomTypeIcon icon={label.icon} color={label.color} />
       <span className="truncate">{label.name}</span>
@@ -99,10 +99,12 @@ export function IssueLabelPicker({ scope, value, valueIds, onChange, save, disab
       else onChange?.(next);
     }} autoHighlight>
     {save ? <ActionTooltip label="Change labels" render={
-      <Combobox.Trigger aria-label="Change labels" render={
-        <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" />
+      <Combobox.Trigger aria-label={value.length ? `Change labels: ${value.map(({ name }) => name).join(", ")}` : "Change labels"} render={
+        <Button type="button" variant="ghost" size="sm" className="h-auto min-h-6 max-w-full justify-start rounded-md border-0 px-0 font-normal text-muted-foreground hover:bg-transparent aria-expanded:bg-transparent [&_[data-slot=issue-label-chip]:hover]:bg-accent" />
       }>
-        <IconPlus aria-hidden />
+        <IssueLabelChips labels={value} className="text-(length:--text-compact)">
+          <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full hover:bg-accent"><IconPlus className="size-3.5" /></span>
+        </IssueLabelChips>
       </Combobox.Trigger>
     } /> : <Combobox.Trigger aria-label="Labels" render={
       <Button type="button" variant="outline" size="sm" className="h-7 px-2 font-normal text-muted-foreground" />
@@ -110,9 +112,10 @@ export function IssueLabelPicker({ scope, value, valueIds, onChange, save, disab
       <IconTag aria-hidden /> {value.length ? `Labels (${value.length})` : "Labels"}
     </Combobox.Trigger>}
     <Combobox.Portal>
-      <Combobox.Positioner className="z-60" sideOffset={5} align="start">
+      <Combobox.Positioner className="z-60" side={save ? "left" : "bottom"} sideOffset={6} align="start">
         <Combobox.Popup className="w-64 max-w-(--available-width) overflow-hidden rounded-lg border bg-popover text-(length:--text-compact) text-popover-foreground shadow-md">
-          <Combobox.Input aria-label="Find a label" placeholder="Find a label…" maxLength={100} className="h-9 w-full border-b bg-transparent px-3 outline-none" />
+          <Combobox.Input aria-label="Find a label" placeholder={save ? "Change or add labels…" : "Find a label…"} maxLength={100}
+            className="h-9 w-full border-b bg-transparent px-3 outline-none" />
           <Combobox.Empty className="px-3 py-2 text-xs text-muted-foreground empty:hidden">{results.failed ? "Could not load labels." : results.pending ? "Searching…" : "No labels found."}</Combobox.Empty>
           <Combobox.List className="max-h-60 overflow-y-auto p-1 empty:p-0">
             {(label: IssueTypeDefinition) => <Combobox.Item key={label.id} value={label}

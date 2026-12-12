@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useAssigneeSearch } from "./assignee-picker";
 import { useLabelSearch } from "./issue-labels";
-import { Assignee, IssueStatusMark, issueTypeOptions, priorityOptions } from "./issue-meta";
+import { Assignee, issueStatusOptions, issueTypeOptions, priorityOptions } from "./issue-meta";
 import type { ProjectData } from "./types";
 import { emptyFilters, type Filters } from "./work-views";
 
@@ -36,9 +36,7 @@ export function FilterBar({ data, filters, change, renderHeader, showFilters }: 
   const labels = useLabelSearch(data, query, searchingLabel);
   const matchedCurrentUser = assignees.matches.some(({ id }) => id === data.userId);
   const options: Record<Property, FilterOption[]> = {
-    status: data.statuses.map(({ id, name, category }) => ({
-      value: id, label: name, icon: <IssueStatusMark category={category} name="" />,
-    })),
+    status: issueStatusOptions(data.statuses),
     assignee: [
       ...[
         { value: "unassigned", label: "Unassigned", icon: <Assignee compact /> },

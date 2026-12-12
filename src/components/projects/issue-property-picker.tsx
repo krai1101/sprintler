@@ -4,6 +4,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { IconCheck } from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
@@ -58,7 +59,7 @@ export function ComposerPropertyPicker({ label, name, options, defaultValue, val
 export function IssuePropertyPicker<Value extends string>({ label, value, options, onChange, disabled, className, children }: {
   label: string;
   value: Value;
-  options: readonly { value: Value; label: string; icon?: ReactNode }[];
+  options: readonly { value: Value; label: string; icon?: ReactNode; detail?: string }[];
   onChange: (value: Value) => Promise<unknown>;
   disabled?: boolean;
   className?: string;
@@ -78,15 +79,23 @@ export function IssuePropertyPicker<Value extends string>({ label, value, option
 
   return (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" disabled={disabled || saving} aria-busy={saving} aria-label={label} title={label} className={className} />}>
-        {children}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="max-h-64 min-w-36 overflow-y-auto" align="start">
+      <ActionTooltip label={label} render={
+        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" disabled={disabled || saving} aria-label={label}
+          className={cn(className, saving && !disabled && "disabled:opacity-100")} />}>
+          {children}
+        </DropdownMenuTrigger>
+      } />
+      <DropdownMenuContent className="max-h-[min(16rem,var(--available-height))] w-max max-w-[min(22rem,var(--available-width))] min-w-[min(12rem,var(--available-width))] overflow-y-auto" align="start">
         <DropdownMenuRadioGroup value={value} onValueChange={(value) => {
           const option = options.find((item) => item.value === value);
           if (option) void select(option.value);
         }}>
-          {options.map((item) => <DropdownMenuRadioItem key={item.value} value={item.value} label={item.label} closeOnClick>{item.icon}{item.label}</DropdownMenuRadioItem>)}
+          {options.map((item) => <DropdownMenuRadioItem key={item.value} value={item.value} label={item.label} className="min-h-8 gap-2 pl-2" closeOnClick>
+            {item.icon}
+            {item.detail ? <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 wrap-break-word">
+              <span>{item.label}</span><span className="text-xs text-muted-foreground">{item.detail}</span>
+            </span> : item.label}
+          </DropdownMenuRadioItem>)}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>

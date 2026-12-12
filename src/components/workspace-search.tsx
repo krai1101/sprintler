@@ -75,9 +75,9 @@ function SearchBody({ userId, workspaceId, organization, input, close }: {
     <div className="flex min-h-0 flex-col" onKeyDown={moveFocus}>
       <div className="flex items-center gap-3 border-b py-2 pr-12 pl-4">
         <IconSearch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <Input ref={input} value={value} maxLength={120} autoComplete="off" aria-label="Search by title or key"
+        <Input ref={input} appearance="plain" value={value} maxLength={120} autoComplete="off" aria-label="Search by title or key"
           placeholder="Search issues and spaces…" onChange={(event) => setValue(event.target.value)}
-          className="h-9 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent" />
+          className="px-0" />
       </div>
       <div ref={results} className="max-h-[min(24rem,60dvh)] overflow-y-auto p-2">
         {query.length < 2 ? <p className="px-2 py-3 text-sm text-muted-foreground">Enter a title, name, or key.</p> :

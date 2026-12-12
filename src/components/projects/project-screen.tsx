@@ -2,18 +2,19 @@
 
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconCalendarWeek, IconLayoutKanban, IconList, IconListDetails, IconPlus } from "@tabler/icons-react";
+import { PageLoading } from "@/components/page-loading";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { PageLoading } from "@/components/page-loading";
 import { Button } from "@/components/ui/button";
 import { returnToHistoryEntry } from "@/lib/history-navigation";
 import { apiRequest, errorMessage } from "@/lib/http";
 import { issuePath, parseIssuePath, spacePath } from "@/lib/organization-paths";
 import { issueDetailsKey, issueDetailsQuery, planningIssuesQuery, projectQuery, workspaceQueryKey } from "@/lib/project-queries";
-import type { SprintMoveIssue } from "@/lib/project-types";
+import { plannedSprintLimit, type SprintMoveIssue } from "@/lib/project-types";
 import { spaceDirectoryKey } from "@/lib/settings-queries";
+import { formatSprintDates } from "@/lib/sprint-dates";
 import { cn } from "@/lib/utils";
 import { CreateIssueDialog, IssueScreen } from "./issue-editor";
 import { PlanningView, SprintDialog, type SprintDialogMode } from "./sprint-planning";
@@ -22,15 +23,14 @@ import { FilterBar } from "./issue-filters";
 import type { IssueActions } from "./issue-actions";
 import { Board, SearchableIssueList, WorkGroupHeader, emptyFilters } from "./work-views";
 
-const views = [
+const spaceViews = [
   { id: "board", label: "Board", icon: IconLayoutKanban },
   { id: "backlog", label: "Backlog", icon: IconListDetails },
   { id: "issues", label: "Issues", icon: IconList },
 ] as const;
-type View = typeof views[number]["id"];
+type SpaceView = typeof spaceViews[number]["id"];
 type CreateTarget = Parameters<typeof CreateIssueDialog>[0]["target"];
 type BoardMove = { id: string; statusId: string; beforeId: string | null };
-const sprintDateFormat = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function previewBoardMove(issues: IssueRow[], move: BoardMove) {
   const issue = issues.find((row) => row.id === move.id);
@@ -47,9 +47,10 @@ function previewBoardMove(issues: IssueRow[], move: BoardMove) {
   });
 }
 
-export function ProjectScreen({ initial, preferredView }: {
+export function ProjectScreen({ initial, preferredView, viewerName }: {
   initial: ProjectData;
-  preferredView: View | "auto";
+  preferredView: SpaceView | "auto";
+  viewerName: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -63,20 +64,21 @@ export function ProjectScreen({ initial, preferredView }: {
   const [sprintDialog, setSprintDialog] = useState<SprintDialogMode>();
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
-  const [boardMove, setBoardMove] = useState<BoardMove>();
+  const [boardMoves, setBoardMoves] = useState<BoardMove[]>([]);
   const quickSaving = useRef(false);
   const patchQueue = useRef<Promise<unknown>>(Promise.resolve());
   const issueOrigin = useRef<{ url: URL; scroll: number; element: HTMLElement | null } | null>(null);
   const lastIssue = useRef<string | null>(null);
   const { project } = data;
   const active = data.sprints.find((sprint) => sprint.phase === "active");
+  const atSprintLimit = data.sprints.filter((sprint) => sprint.phase === "planned").length >= plannedSprintLimit;
   const issueNumber = parseIssuePath(pathname)?.number;
   const selection = issueNumber === undefined ? null : String(issueNumber);
   const requested = selection ? params.get("from") ?? params.get("view") ?? "issues" : params.get("view") ?? preferredView;
   const defaultView = project.kind === "scrum" && !active ? "backlog" : "board";
-  const view: View = requested === "board" || requested === "issues" ? requested
+  const view: SpaceView = requested === "board" || requested === "issues" ? requested
     : requested === "backlog" && project.kind === "scrum" ? "backlog" : defaultView;
-  const viewLabel = views.find((item) => item.id === view)?.label ?? "space";
+  const viewLabel = spaceViews.find((item) => item.id === view)?.label ?? "space";
   const projectUrl = spacePath(project.workspaceSlug, project.key);
   const api = "/api/projects/" + project.id;
   const readOnly = Boolean(project.archivedAt) || !data.canWrite;
@@ -87,17 +89,16 @@ export function ProjectScreen({ initial, preferredView }: {
   const search = parameters.toString();
   const hasPlanningView = view === "backlog" || (view === "board" && (project.kind === "kanban" || !!active));
   const planning = useInfiniteQuery({ ...planningIssuesQuery(data, search), enabled: hasPlanningView && !selection });
+  const loadingPlanning = hasPlanningView && !planning.data && (planning.isPending || planning.isFetching);
   const rows = [...new Map(planning.data?.pages.flatMap(({ issues }) => issues.map((row) => [row.id, row] as const))).values()];
   const scopedRows = view === "board" && project.kind === "scrum"
     ? rows.filter((issue) => issue.sprintId === active?.id)
     : rows;
-  const visibleIssues = view === "board" && boardMove ? previewBoardMove(scopedRows, boardMove) : scopedRows;
+  const visibleIssues = view === "board" ? boardMoves.reduce(previewBoardMove, scopedRows) : scopedRows;
   const activeTotal = active ? data.planningTotals.find(({ sprintId }) => sprintId === active.id) : undefined;
   const completeCount = activeTotal?.done ?? 0;
   const sprintIssueCount = activeTotal?.count ?? 0;
-  const sprintDates = active && [active.startsOn, active.endsOn].flatMap((day) => day
-    ? [sprintDateFormat.format(new Date(day))]
-    : []).join(" – ");
+  const sprintDates = active && formatSprintDates(active);
   const showFilters = view === "issues" || hasPlanningView;
   const boardView = view === "board" && hasPlanningView && !selection;
   const previewTitle = openingIssue && openingIssue.number === issueNumber ? openingIssue.title : undefined;
@@ -148,7 +149,7 @@ export function ProjectScreen({ initial, preferredView }: {
     lastIssue.current = selection;
   }, [selection]);
 
-  function changeView(next: View, replace = false) {
+  function changeView(next: SpaceView, replace = false) {
     const url = new URL(window.location.href);
     url.pathname = projectUrl;
     url.searchParams.set("view", next);
@@ -196,7 +197,7 @@ export function ProjectScreen({ initial, preferredView }: {
       const issue = await apiRequest<IssuePatchResult>(api + "/issues/" + id, { method: "PATCH", json: fields });
       const detailKey = issueDetailsKey(data, issue.number);
       await queryClient.cancelQueries({ queryKey: detailKey, exact: true });
-      if ("title" in fields || "parentId" in fields || "labelIds" in fields) {
+      if ("title" in fields || "parentId" in fields || "labelIds" in fields || "statusId" in fields || "assigneeId" in fields) {
         void queryClient.invalidateQueries({ queryKey: detailPrefix, refetchType: "none" });
       }
       queryClient.setQueryData<IssueDetails>(detailKey, (current) => ({
@@ -269,22 +270,24 @@ export function ProjectScreen({ initial, preferredView }: {
     void quickMutation(() => patchIssue(id, json));
   }
 
-  function moveBoardIssue(id: string, statusId: string, beforeId: string | null) {
-    void quickMutation(async () => {
-      setBoardMove({ id, statusId, beforeId });
-      try {
-        await patchIssue(id, { statusId, beforeId, rankMode: "board" });
-      } finally {
-        setBoardMove(undefined);
-      }
-    });
+  async function moveBoardIssue(id: string, statusId: string, beforeId: string | null) {
+    const move = { id, statusId, beforeId };
+    setNotice("");
+    setBoardMoves((moves) => [...moves, move]);
+    try {
+      await patchIssue(id, { statusId, beforeId, rankMode: "board" });
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setBoardMoves((moves) => moves.filter((pendingMove) => pendingMove !== move));
+    }
   }
 
   const updateProperties: IssuePropertyChange = (id, fields) => quickMutation(() => patchIssue(id, fields));
 
   return (
     <div className={cn("flex min-w-0 flex-1 flex-col", boardView && "min-h-0")}>
-      <div className={cn("flex flex-1 flex-col bg-background text-(length:--text-compact)", selection && "hidden", boardView && "min-h-0")} hidden={Boolean(selection)}>
+      <div className={cn("flex flex-1 flex-col text-(length:--text-compact)", selection && "hidden", boardView && "min-h-0")} hidden={Boolean(selection)}>
         <FilterBar data={data} filters={filters} change={setFilters} showFilters={showFilters} renderHeader={(filter) => (
           <header className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/70 px-3 py-2 sm:gap-x-4 sm:px-4">
             <div className="grid min-w-0 gap-1">
@@ -297,7 +300,7 @@ export function ProjectScreen({ initial, preferredView }: {
               {project.description && <p className="max-w-2xl text-xs text-muted-foreground">{project.description}</p>}
             </div>
             <nav aria-label="Space views" className="flex min-w-0 gap-1 overflow-x-auto rounded-full text-xs max-sm:order-last max-sm:basis-full">
-              {views.filter((item) => item.id !== "backlog" || project.kind === "scrum").map((item) => {
+              {spaceViews.filter(({ id }) => project.kind === "scrum" || id !== "backlog").map((item) => {
                 const Icon = item.icon;
                 return <Link key={item.id} href={projectUrl + "?view=" + item.id} scroll={false} aria-current={view === item.id ? "page" : undefined}
                   className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border/80 px-2.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -310,7 +313,12 @@ export function ProjectScreen({ initial, preferredView }: {
               })}
             </nav>
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              {!readOnly && view === "backlog" && <Button variant="ghost" size="sm" onClick={() => setSprintDialog({ kind: "create" })}><IconPlus className="size-3.5" aria-hidden /> New sprint</Button>}
+              {!readOnly && view === "backlog" && <>
+                {atSprintLimit && <span className="text-xs text-muted-foreground">Sprint limit reached ({plannedSprintLimit})</span>}
+                <Button variant="ghost" size="sm" disabled={atSprintLimit} onClick={() => setSprintDialog({ kind: "create" })}>
+                  <IconPlus className="size-3.5" aria-hidden /> New sprint
+                </Button>
+              </>}
               {!readOnly && (view === "issues" || boardView) && <Button variant="ghost" size="sm"
                 onClick={() => setIssueDialog(view === "board" ? { sprintId: active?.id } : {})}><IconPlus className="size-3.5" aria-hidden /> New issue</Button>}
               {filter}
@@ -333,7 +341,7 @@ export function ProjectScreen({ initial, preferredView }: {
             {hasPlanningView && planning.isError && !planning.isFetching && <p role="alert" className="flex items-center gap-2 text-destructive">
               {errorMessage(planning.error)} <Button variant="outline" size="sm" onClick={() => void (planning.isFetchNextPageError ? planning.fetchNextPage() : planning.refetch())}>Retry</Button>
             </p>}
-            {hasPlanningView && !planning.data && !planning.isError && <PageLoading label="Loading issues" />}
+            {loadingPlanning && <PageLoading label={boardView ? "Loading board" : "Loading backlog"} className={boardView ? "min-h-32 flex-1" : undefined} />}
             {view === "board" && (
               <>
                 {project.kind === "scrum" && !active ? <section className="grid justify-items-start gap-3 rounded-xl border bg-card p-6 sm:p-8">
@@ -360,7 +368,7 @@ export function ProjectScreen({ initial, preferredView }: {
               updateProperties={readOnly ? undefined : updateProperties} />}
         </div>
       </div>
-      {selection && <IssueScreen key={selection} selection={selection} previewTitle={previewTitle} data={data} backTo={viewLabel}
+      {selection && <IssueScreen key={selection} selection={selection} previewTitle={previewTitle} data={data} viewerName={viewerName} backTo={viewLabel}
         close={closeIssue} openIssue={openIssue} createChild={setIssueDialog} mutate={mutate} patchIssue={patchIssue} readOnly={readOnly} />}
       {createTarget && <CreateIssueDialog data={data} target={createTarget} close={() => {
         setIssueDialog(undefined);

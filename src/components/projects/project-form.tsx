@@ -62,7 +62,7 @@ export function NewProjectButton({ workspaceId, organizationSlug, compact = fals
   return (
     <>
       {compact
-        ? <ActionTooltip label="New space" render={<Button variant="ghost" size="icon-sm" aria-label="New space" onClick={show}><IconPlus className="size-3.5" aria-hidden /></Button>} />
+        ? <ActionTooltip label="New space" render={<Button variant="ghost" size="icon-sm" className="bg-clip-content p-1 text-sidebar-foreground/75 hover:text-foreground" aria-label="New space" onClick={show}><IconPlus className="size-3.5" aria-hidden /></Button>} />
         : <Button onClick={show}><IconPlus aria-hidden /> New space</Button>}
       <Dialog open={open} onOpenChange={(value) => !busy && setOpen(value)}>
         <DialogContent>

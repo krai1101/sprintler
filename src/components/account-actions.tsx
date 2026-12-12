@@ -8,7 +8,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { authClient } from "@/lib/auth-client";
+import { avatarColorClass } from "@/lib/avatar-color";
 import { settingsHref } from "@/lib/settings-navigation";
+import { cn } from "@/lib/utils";
+import { ActionTooltip } from "@/components/ui/tooltip";
 
 export function useSignOut() {
   const router = useRouter();
@@ -43,22 +46,23 @@ export function AccountActions({ name, email }: { name: string; email: string })
   const pathname = usePathname();
   const { signOut, pending, failed } = useSignOut();
   const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join("").toUpperCase();
+  const color = initials ? avatarColorClass : "bg-muted text-foreground";
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       {failed && <p role="alert" className="text-xs text-destructive">Could not sign out.</p>}
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Account menu" disabled={pending} />}>
-          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-[11px] font-semibold text-foreground" aria-hidden="true">
+          <span className={cn("grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold", color)} aria-hidden="true">
             {initials || <IconUser aria-hidden="true" />}
           </span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1.5rem)] p-1.5">
           <div className="mb-1 flex items-center gap-3 px-2.5 py-3">
-            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold text-foreground">{initials || <IconUser className="size-4" />}</span>
+            <span aria-hidden="true" className={cn("grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold", color)}>{initials || <IconUser className="size-4" />}</span>
             <div className="min-w-0">
-              <p title={name} className="truncate text-sm font-semibold">{name}</p>
-              <p title={email} className="truncate text-xs text-muted-foreground">{email}</p>
+              <ActionTooltip label={name} render={<p className="truncate text-sm font-semibold">{name}</p>} />
+              <ActionTooltip label={email} render={<p className="truncate text-xs text-muted-foreground">{email}</p>} />
             </div>
           </div>
           <DropdownMenuItem nativeButton={false} render={<Link href={settingsHref("preferences", pathname)} onNavigate={(event) => {

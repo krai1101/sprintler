@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { issuePageSize } from "@/lib/project-types";
+import { issuePageSize, plannedSprintLimit } from "@/lib/project-types";
 import { ApiError, idSchema } from "./api";
 import { getDatabase } from "./db";
 import { issue, issueEvent, sprint, sprintResult, status } from "./db/schema";
@@ -94,6 +94,11 @@ export function createSprint(userId: string, projectId: string, input: z.infer<t
   return getDatabase().transaction(async (tx) => {
     const access = await lockProject(userId, projectId, tx);
     assertScrum(access.kind);
+    const planned = await tx.select({ id: sprint.id }).from(sprint)
+      .where(and(eq(sprint.projectId, projectId), eq(sprint.phase, "planned"))).limit(plannedSprintLimit);
+    if (planned.length >= plannedSprintLimit) {
+      throw new ApiError(409, `A space can have up to ${plannedSprintLimit} planned sprints.`);
+    }
     const [created] = await tx.insert(sprint).values({ ...input, projectId }).returning();
     return created;
   });

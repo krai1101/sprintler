@@ -56,6 +56,6 @@ async function ProjectContent({ params, searchParams }: Props) {
   const updatedAt = projectSnapshotTime();
   const [data, { spaceView }] = await Promise.all([loadProject(session.user.id, projectId).catch(handleError), readPreferences()]);
   return <ProjectQueryBoundary data={data} updatedAt={updatedAt}>
-    <ProjectScreen key={projectId} initial={data} preferredView={spaceView} />
+    <ProjectScreen key={projectId} initial={data} preferredView={spaceView} viewerName={session.user.name} />
   </ProjectQueryBoundary>;
 }

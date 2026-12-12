@@ -55,6 +55,6 @@ async function IssueContent({ params, searchParams }: Props) {
   const canonical = issuePath(organizationSlug, space.key, record.number, record.title);
   if (canonical !== path || view !== undefined) redirect(canonical + suffix);
   return <ProjectQueryBoundary data={data} issue={record} updatedAt={updatedAt}>
-    <ProjectScreen key={space.id} initial={data} preferredView={spaceView} />
+    <ProjectScreen key={space.id} initial={data} preferredView={spaceView} viewerName={session.user.name} />
   </ProjectQueryBoundary>;
 }

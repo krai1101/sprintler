@@ -4,12 +4,14 @@ import { IconArrowDown, IconArrowUp, IconDots, IconMail, IconPlus, IconSearch } 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { SettingsQueryState } from "@/components/settings-query-state";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SelectOptions } from "@/components/ui/select";
 import { downloadCsv } from "@/lib/download-csv";
+import { avatarColorClass } from "@/lib/avatar-color";
 import { apiRequest } from "@/lib/http";
 import { teamDirectoryQuery } from "@/lib/settings-queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -111,7 +113,7 @@ export function MemberDirectory({ team, busy, onAdd, onChangeRole, onRemove, onR
           </th>
           {admin && <th scope="col" className="hidden w-[29%] px-3 py-2.5 font-medium @lg:table-cell">Email</th>}
           <th scope="col" className="w-19 px-3 py-2.5 font-medium @lg:w-24">Role</th>
-          <th scope="col" className="hidden w-29 px-3 py-2.5 font-medium @2xl:table-cell" title="Active spaces you and this member both have access to">Shared spaces</th>
+          <ActionTooltip label="Active spaces you and this member both have access to" render={<th scope="col" className="hidden w-29 px-3 py-2.5 font-medium @2xl:table-cell">Shared spaces</th>} />
           <th scope="col" className="hidden w-30 px-3 py-2.5 font-medium @xl:table-cell">Joined</th>
           {admin && <th scope="col" className="w-11"><span className="sr-only">Actions</span></th>}
         </tr>
@@ -126,15 +128,15 @@ export function MemberDirectory({ team, busy, onAdd, onChangeRole, onRemove, onR
           return <tr key={member.id} className="border-b border-border/60 hover:bg-muted/30">
             <th scope="row" className="px-3 py-3 font-normal">
               <div className="flex min-w-0 items-center gap-2.5">
-                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{initials || "?"}</span>
+                <span aria-hidden className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ${avatarColorClass}`}>{initials || "?"}</span>
                 <div className="min-w-0">
-                  <p className="truncate font-medium" title={member.name}>{member.name}{member.id === team.selfId && <span className="font-normal text-muted-foreground"> (you)</span>}</p>
+                  <ActionTooltip label={member.name} render={<p className="truncate font-medium">{member.name}{member.id === team.selfId && <span className="font-normal text-muted-foreground"> (you)</span>}</p>} />
                   {member.username && <p className="truncate text-xs text-muted-foreground">{member.username}</p>}
-                  {member.email && <p className="truncate text-xs text-muted-foreground @lg:hidden" title={member.email}>{member.email}</p>}
+                  {member.email && <ActionTooltip label={member.email} render={<p className="truncate text-xs text-muted-foreground @lg:hidden">{member.email}</p>} />}
                 </div>
               </div>
             </th>
-            {admin && <td className="hidden truncate px-3 text-muted-foreground @lg:table-cell" title={member.email}>{member.email}</td>}
+            {admin && <ActionTooltip label={member.email} render={<td className="hidden truncate px-3 text-muted-foreground @lg:table-cell">{member.email}</td>} />}
             <td className="px-3"><Badge variant={member.role === "member" ? "outline" : "secondary"}>{roleLabels[member.role]}</Badge></td>
             <td className="hidden px-3 text-muted-foreground tabular-nums @2xl:table-cell">{member.sharedSpaces}</td>
             <td className="hidden px-3 text-xs whitespace-nowrap text-muted-foreground @xl:table-cell">{dateFormat.format(new Date(member.joinedAt))}</td>
@@ -166,12 +168,12 @@ export function MemberDirectory({ team, busy, onAdd, onChangeRole, onRemove, onR
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><IconMail aria-hidden className="size-3.5" /></span>
               <div className="min-w-0">
-                <p className="truncate font-medium @lg:hidden" title={invite.email}>{invite.email}</p>
+                <ActionTooltip label={invite.email} render={<p className="truncate font-medium @lg:hidden">{invite.email}</p>} />
                 <p className="text-xs text-muted-foreground">Expires {dateFormat.format(new Date(invite.expiresAt))}</p>
               </div>
             </div>
           </th>
-          <td className="hidden truncate px-3 text-muted-foreground @lg:table-cell" title={invite.email}>{invite.email}</td>
+          <ActionTooltip label={invite.email} render={<td className="hidden truncate px-3 text-muted-foreground @lg:table-cell">{invite.email}</td>} />
           <td className="px-3"><Badge variant="outline">{roleLabels[invite.role]}</Badge></td>
           <td className="hidden @2xl:table-cell" />
           <td className="hidden @xl:table-cell" />

@@ -3,7 +3,8 @@ import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { issueListScopes, issuePageSize, issueSectionPageSize, issueTypes, priorities, sprintMoveLimit } from "@/lib/project-types";
+import { issueKey, issueListScopes, issuePageSize, issueSectionPageSize, issueTypes, priorities, priorityLabels, sprintMoveLimit } from "@/lib/project-types";
+import { commentLimit, descriptionLimit, plainRichText, richTextStorageLimit, richTextWithinLimit } from "@/lib/rich-text";
 import { ApiError, idSchema } from "./api";
 import { billingAccess } from "./billing";
 import { getDatabase } from "./db";
@@ -12,7 +13,7 @@ import { comment, issue, issueEvent, project, spaceMember, sprint, status, user 
 import { listStatuses, lockProject, projectAccess, type Transaction } from "./projects";
 
 const title = z.string().trim().min(1, "Enter an issue title.").max(200);
-const description = z.string().trim().max(12000);
+const description = z.string().trim().refine((value) => richTextWithinLimit(value, descriptionLimit), "Description is too long.");
 const assigneeId = z.string().min(1).max(128).nullable();
 const points = z.number().int().min(0).max(100).nullable();
 const nullableId = idSchema.nullable();
@@ -33,7 +34,7 @@ export const issuePatch = z.object({
   title: title.optional(), description: description.optional(), priority: z.enum(priorities).optional(),
   type: z.enum(issueTypes).optional(),
   customTypeId: idSchema.nullable().optional(),
-  expectedTitle: z.string().max(200).optional(), expectedDescription: z.string().max(12000).optional(),
+  expectedTitle: z.string().max(200).optional(), expectedDescription: z.string().max(richTextStorageLimit(descriptionLimit)).optional(),
   labelIds: labelIds.optional(), expectedLabelIds: labelIds.optional(),
   statusId: idSchema.optional(), assigneeId: assigneeId.optional(), parentId: nullableId.optional(),
   sprintId: nullableId.optional(), points: points.optional(),
@@ -41,9 +42,10 @@ export const issuePatch = z.object({
 }).strict().refine((input) => (input.beforeId === undefined && input.rankMode === undefined) ||
   (input.beforeId !== undefined && input.rankMode !== undefined), { message: "Provide an issue position and ranking view." });
 
-const commentBody = z.string().trim().min(1, "Enter a comment.").max(4000);
-export const newComment = z.object({ body: commentBody }).strict();
-export const commentUpdate = z.object({ body: commentBody, expectedBody: z.string().max(4000) }).strict();
+const commentBody = z.string().trim().refine((value) => richTextWithinLimit(value, commentLimit), "Comment is too long.")
+  .refine((value) => Boolean(plainRichText(value).trim()), "Enter a comment.");
+export const newComment = z.object({ body: commentBody, parentId: idSchema.optional() }).strict();
+export const commentUpdate = z.object({ body: commentBody, expectedBody: z.string().max(richTextStorageLimit(commentLimit)) }).strict();
 export const sprintMove = z.object({
   issues: z.array(z.object({ id: sprintMoveId, fromSprintId: sprintMoveId.nullable() }).strict()).min(1).max(sprintMoveLimit),
   sprintId: sprintMoveId.nullable(),
@@ -138,9 +140,13 @@ export async function searchIssues(userId: string, projectId: string, input: z.i
   return { issues: assignedLabels(page, labels, projectId), hasNext: rows.length > issuePageSize };
 }
 
-async function getIssue(projectId: string, identifier: string | number, db: Transaction | ReturnType<typeof getDatabase>) {
+function issueInProject(projectId: string, identifier: string | number) {
   const match = typeof identifier === "number" ? eq(issue.number, identifier) : eq(issue.id, identifier);
-  const [row] = await db.select().from(issue).where(and(eq(issue.projectId, projectId), match));
+  return and(eq(issue.projectId, projectId), match);
+}
+
+async function getIssue(projectId: string, identifier: string | number, db: Transaction | ReturnType<typeof getDatabase>) {
+  const [row] = await db.select().from(issue).where(issueInProject(projectId, identifier));
   if (!row) throw new ApiError(404, "Issue not found.");
   return row;
 }
@@ -149,18 +155,24 @@ export const issueSection = z.enum(["comments", "history", "children"]);
 export const issueSectionQuery = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) });
 
 type IssueSectionRead = { db: ReturnType<typeof getDatabase>; issueId: string; projectId: string; offset: number };
+const reply = alias(comment, "reply");
+const commentColumns = { id: comment.id, authorId: comment.authorId, author: user.name, body: comment.body,
+  createdAt: comment.createdAt, parentId: comment.parentId, deletedAt: comment.deletedAt };
 const issueSections = {
   comments: ({ db, issueId, offset }: IssueSectionRead) =>
-    db.select({ id: comment.id, authorId: comment.authorId, author: user.name, body: comment.body, createdAt: comment.createdAt })
-      .from(comment).leftJoin(user, eq(comment.authorId, user.id)).where(eq(comment.issueId, issueId))
+    db.select({ ...commentColumns, replyCount: sql<number>`(select count(*) from ${comment} as "reply"
+      where ${reply.issueId} = ${comment.issueId} and ${reply.parentId} = ${comment.id})`.mapWith(Number) })
+      .from(comment).leftJoin(user, eq(comment.authorId, user.id)).where(and(eq(comment.issueId, issueId), isNull(comment.parentId)))
       .orderBy(desc(comment.createdAt), desc(comment.id)).limit(issueSectionPageSize + 1).offset(offset),
   history: ({ db, issueId, offset }: IssueSectionRead) =>
     db.select({ id: issueEvent.id, actor: user.name, details: issueEvent.details, createdAt: issueEvent.createdAt })
       .from(issueEvent).leftJoin(user, eq(issueEvent.actorId, user.id)).where(eq(issueEvent.issueId, issueId))
       .orderBy(desc(issueEvent.createdAt), desc(issueEvent.id)).limit(issueSectionPageSize + 1).offset(offset),
   children: ({ db, issueId, projectId, offset }: IssueSectionRead) =>
-    db.select({ id: issue.id, number: issue.number, title: issue.title, labelIds: issue.labelIds })
-      .from(issue).where(and(eq(issue.projectId, projectId), eq(issue.parentId, issueId)))
+    db.select({ id: issue.id, number: issue.number, title: issue.title, labelIds: issue.labelIds, statusName: status.name, statusCategory: status.category, assigneeName: user.name })
+      .from(issue).leftJoin(user, eq(user.id, issue.assigneeId))
+      .innerJoin(status, eq(status.id, issue.statusId))
+      .where(and(eq(issue.projectId, projectId), eq(issue.parentId, issueId)))
       .orderBy(asc(issue.number)).limit(issueSectionPageSize + 1).offset(offset),
 };
 
@@ -182,7 +194,13 @@ export async function readIssueSection(userId: string, projectId: string, issueI
 export async function readIssue(userId: string, projectId: string, identifier: string | number) {
   const access = await projectAccess(userId, projectId);
   const db = getDatabase();
-  const record = await getIssue(projectId, identifier, db);
+  const [row] = await db.select({ record: issue, assignedSprint: {
+    id: sprint.id, name: sprint.name, phase: sprint.phase, startsOn: sprint.startsOn, endsOn: sprint.endsOn,
+  } }).from(issue)
+    .leftJoin(sprint, and(eq(sprint.projectId, issue.projectId), eq(sprint.id, issue.sprintId)))
+    .where(issueInProject(projectId, identifier));
+  if (!row) throw new ApiError(404, "Issue not found.");
+  const { record, assignedSprint } = row;
   const issueId = record.id;
   const initial = { db, issueId, projectId, offset: 0 };
   const [comments, activity, reporter, parent, children, assignee] = await Promise.all([
@@ -199,11 +217,21 @@ export async function readIssue(userId: string, projectId: string, identifier: s
     record.assigneeId ? db.select({ name: user.name }).from(user).where(eq(user.id, record.assigneeId)) : [],
   ]);
   const firstChildren = children.slice(0, issueSectionPageSize);
-  const labels = await labelsById(access.workspaceId, [projectId], [...record.labelIds, ...firstChildren.flatMap((row) => row.labelIds)], db);
+  const moreChildren = children.length > issueSectionPageSize;
+  const [labels, [childTotals]] = await Promise.all([
+    labelsById(access.workspaceId, [projectId], [...record.labelIds, ...firstChildren.flatMap((row) => row.labelIds)], db),
+    moreChildren ? db.select({
+      total: sql<number>`count(*)`.mapWith(Number),
+      done: sql<number>`count(*) filter (where ${status.category} = 'done')`.mapWith(Number),
+    }).from(issue).innerJoin(status, eq(status.id, issue.statusId))
+      .where(and(eq(issue.projectId, projectId), eq(issue.parentId, issueId)))
+      : [{ total: children.length, done: children.filter((child) => child.statusCategory === "done").length }],
+  ]);
   const [labeledRecord] = assignedLabels([record], labels, projectId);
-  return { ...labeledRecord, assigneeName: assignee[0]?.name ?? null, reporter: reporter[0]?.name ?? null, parent: parent[0] ?? null,
-    children: assignedLabels(firstChildren, labels, projectId), comments: comments.slice(0, issueSectionPageSize), activity: activity.slice(0, issueSectionPageSize),
-    more: { children: children.length > issueSectionPageSize, comments: comments.length > issueSectionPageSize, history: activity.length > issueSectionPageSize } };
+  return { ...labeledRecord, assignedSprint, assigneeName: assignee[0]?.name ?? null, reporter: reporter[0]?.name ?? null, parent: parent[0] ?? null,
+    children: assignedLabels(firstChildren, labels, projectId), childTotals,
+    comments: comments.slice(0, issueSectionPageSize), activity: activity.slice(0, issueSectionPageSize),
+    more: { children: moreChildren, comments: comments.length > issueSectionPageSize, history: activity.length > issueSectionPageSize } };
 }
 
 async function requireSprintDestination(tx: Transaction, projectId: string, sprintId: string) {
@@ -336,6 +364,66 @@ async function setRank(tx: Transaction, record: Issue, mode: "board" | "backlog"
   return [{ id: record.id, rank: candidate.next }];
 }
 
+const eventList = new Intl.ListFormat("en", { type: "conjunction" });
+
+function differentIds(before: string | null, after: string | null) {
+  return before === after ? [] : [before, after].filter((id): id is string => id !== null);
+}
+
+async function sprintNames(tx: Transaction, projectId: string, ids: string[]) {
+  const rows = ids.length ? await tx.select({ id: sprint.id, name: sprint.name }).from(sprint)
+    .where(and(eq(sprint.projectId, projectId), inArray(sprint.id, ids))) : [];
+  const names = new Map(rows.map(({ id, name }) => [id, name]));
+  return (id: string | null) => id ? names.get(id) ?? "a former sprint" : "Backlog";
+}
+
+async function issueChangeDetails(tx: Transaction, access: ProjectAccess, actorId: string, before: Issue, after: Issue) {
+  const statusIds = differentIds(before.statusId, after.statusId);
+  const assigneeIds = differentIds(before.assigneeId, after.assigneeId);
+  const parentIds = differentIds(before.parentId, after.parentId);
+  const added = after.labelIds.filter((id) => !before.labelIds.includes(id));
+  const removed = before.labelIds.filter((id) => !after.labelIds.includes(id));
+  const [statuses, assignees, parents, sprintName, labels] = await Promise.all([
+    statusIds.length ? tx.select({ id: status.id, name: status.name }).from(status)
+      .where(and(eq(status.projectId, access.id), inArray(status.id, statusIds))) : [],
+    assigneeIds.length ? tx.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, assigneeIds)) : [],
+    parentIds.length ? tx.select({ id: issue.id, number: issue.number }).from(issue)
+      .where(and(eq(issue.projectId, access.id), inArray(issue.id, parentIds))) : [],
+    sprintNames(tx, access.id, differentIds(before.sprintId, after.sprintId)),
+    added.length || removed.length ? labelsById(access.workspaceId, [access.id], [...added, ...removed], tx) : [],
+  ]);
+  const changes: string[] = [];
+  const statusName = (id: string) => statuses.find((row) => row.id === id)?.name ?? "a former status";
+  const assigneeName = (id: string | null) => assignees.find((row) => row.id === id)?.name ?? "a former member";
+  const parentName = (id: string) => {
+    const parent = parents.find((row) => row.id === id);
+    return parent ? issueKey(access.key, parent.number) : "a former issue";
+  };
+  const labelNames = (ids: string[]) => eventList.format(ids.map((id) => labels.find((label) => label.id === id)?.name ?? "a former label"));
+
+  if (statusIds.length) changes.push(`moved from ${statusName(before.statusId)} to ${statusName(after.statusId)}`);
+  if (before.assigneeId !== after.assigneeId) {
+    if (!after.assigneeId) changes.push(before.assigneeId === actorId ? "unassigned themselves" : `unassigned ${assigneeName(before.assigneeId)}`);
+    else if (after.assigneeId === actorId) changes.push("self-assigned the issue");
+    else if (before.assigneeId) changes.push(`reassigned the issue from ${assigneeName(before.assigneeId)} to ${assigneeName(after.assigneeId)}`);
+    else changes.push(`assigned the issue to ${assigneeName(after.assigneeId)}`);
+  }
+  if (before.priority !== after.priority) changes.push(after.priority === "none" ? "removed the priority" : `set priority to ${priorityLabels[after.priority]}`);
+  if (before.title !== after.title) changes.push(`changed the title to “${after.title}”`);
+  if (before.description !== after.description) {
+    const previous = plainRichText(before.description).trim();
+    const next = plainRichText(after.description).trim();
+    changes.push(!next ? "cleared the description" : !previous ? "added a description"
+      : previous === next ? "updated the description formatting" : "edited the description text");
+  }
+  if (before.sprintId !== after.sprintId) changes.push(`moved from ${sprintName(before.sprintId)} to ${sprintName(after.sprintId)}`);
+  if (before.points !== after.points) changes.push(after.points === null ? "cleared story points" : `set story points to ${after.points}`);
+  if (before.parentId !== after.parentId) changes.push(after.parentId ? `set the parent issue to ${parentName(after.parentId)}` : "removed the parent issue");
+  if (added.length) changes.push(`added ${added.length === 1 ? "the label" : "the labels"} ${labelNames(added)}`);
+  if (removed.length) changes.push(`removed ${removed.length === 1 ? "the label" : "the labels"} ${labelNames(removed)}`);
+  return changes;
+}
+
 export async function updateIssue(userId: string, projectId: string, issueId: string, input: z.infer<typeof issuePatch>) {
   const boardRanks = await getDatabase().transaction(async (tx) => {
     const access = await lockProject(userId, projectId, tx);
@@ -378,17 +466,7 @@ export async function updateIssue(userId: string, projectId: string, issueId: st
     const rankChanges = input.rankMode && input.beforeId !== undefined
       ? await setRank(tx, updated, input.rankMode, input.beforeId) : undefined;
 
-    const changes = [
-      updated.statusId !== current.statusId && "Changed status",
-      updated.assigneeId !== current.assigneeId && "Changed assignee",
-      updated.points !== current.points && "Changed story points",
-      updated.sprintId !== current.sprintId && "Changed sprint",
-      updated.parentId !== current.parentId && "Changed parent",
-      updated.title !== current.title && "Changed title",
-      updated.description !== current.description && "Changed description",
-      updated.priority !== current.priority && "Changed priority",
-      labelsChanged && "Changed labels",
-    ].filter((change): change is string => Boolean(change));
+    const changes = await issueChangeDetails(tx, access, userId, current, updated);
     if (changes.length) await tx.insert(issueEvent).values({ issueId, actorId: userId, details: changes });
     return input.rankMode === "board" ? rankChanges : undefined;
   });
@@ -424,7 +502,10 @@ export function moveIssuesToSprint(userId: string, projectId: string, input: z.i
       updatedAt: new Date(),
     }).from(sql`unnest(${sql.param(changed)}::uuid[]) with ordinality as moves(id, position)`)
       .where(and(projectScope, sql`${issue.id} = moves.id`));
-    await tx.insert(issueEvent).values(changed.map((issueId) => ({ issueId, actorId: userId, details: ["Changed sprint"] })));
+    const sprintName = await sprintNames(tx, projectId, [...new Set(rows.flatMap((row) => differentIds(row.sprintId, input.sprintId)))]);
+    await tx.insert(issueEvent).values(changed.map((issueId) => ({
+      issueId, actorId: userId, details: [`moved from ${sprintName(byId.get(issueId)?.sprintId ?? null)} to ${sprintName(input.sprintId)}`],
+    })));
     return { moved: changed.length };
   });
 }
@@ -440,12 +521,30 @@ export function deleteIssue(userId: string, projectId: string, issueId: string) 
   });
 }
 
-export function addComment(userId: string, projectId: string, issueId: string, body: string) {
+export async function readCommentReplies(userId: string, projectId: string, issueId: string, parentId: string, page: number) {
+  await projectAccess(userId, projectId);
+  const db = getDatabase();
+  const [parent] = await db.select({ id: comment.id }).from(comment)
+    .innerJoin(issue, eq(issue.id, comment.issueId))
+    .where(and(eq(issue.projectId, projectId), eq(comment.issueId, issueId), eq(comment.id, parentId), isNull(comment.parentId)));
+  if (!parent) throw new ApiError(404, "Comment not found.");
+  const rows = await db.select({ ...commentColumns, replyCount: sql<number>`0` }).from(comment)
+    .leftJoin(user, eq(comment.authorId, user.id)).where(and(eq(comment.issueId, issueId), eq(comment.parentId, parentId)))
+    .orderBy(desc(comment.createdAt), desc(comment.id)).limit(issueSectionPageSize + 1).offset((page - 1) * issueSectionPageSize);
+  return { rows: rows.slice(0, issueSectionPageSize), hasNext: rows.length > issueSectionPageSize };
+}
+
+export function addComment(userId: string, projectId: string, issueId: string, { body, parentId }: z.infer<typeof newComment>) {
   return getDatabase().transaction(async (tx) => {
     await lockProject(userId, projectId, tx);
     await getIssue(projectId, issueId, tx);
-    const [created] = await tx.insert(comment).values({ issueId, authorId: userId, body }).returning();
-    return created;
+    if (parentId) {
+      const [parent] = await tx.select({ id: comment.id }).from(comment)
+        .where(and(eq(comment.issueId, issueId), eq(comment.id, parentId), isNull(comment.parentId), isNull(comment.deletedAt)));
+      if (!parent) throw new ApiError(404, "Comment not found.");
+    }
+    const [created] = await tx.insert(comment).values({ issueId, authorId: userId, body, parentId }).returning();
+    return { ...created, replyCount: 0 };
   });
 }
 
@@ -454,11 +553,26 @@ export function changeComment(userId: string, projectId: string, issueId: string
     await lockProject(userId, projectId, tx);
     await getIssue(projectId, issueId, tx);
     const target = and(eq(comment.id, commentId), eq(comment.issueId, issueId));
-    const [current] = await tx.select({ authorId: comment.authorId, body: comment.body }).from(comment).where(target);
-    if (!current) throw new ApiError(404, "Comment not found.");
+    const [current] = await tx.select({ authorId: comment.authorId, body: comment.body, deletedAt: comment.deletedAt, parentId: comment.parentId }).from(comment).where(target);
+    if (!current || current.deletedAt) throw new ApiError(404, "Comment not found.");
     if (current.authorId !== userId) throw new ApiError(403, "You can only change comments you wrote.");
     if (!edit) {
+      if (!current.parentId) {
+        const [child] = await tx.select({ id: comment.id }).from(comment)
+          .where(and(eq(comment.issueId, issueId), eq(comment.parentId, commentId))).limit(1);
+        if (child) {
+          const deletedAt = new Date();
+          await tx.update(comment).set({ body: "", authorId: null, deletedAt }).where(target);
+          return { deleted: true, deletedAt };
+        }
+      }
       await tx.delete(comment).where(target);
+      if (current.parentId) {
+        const [remaining] = await tx.select({ id: comment.id }).from(comment)
+          .where(and(eq(comment.issueId, issueId), eq(comment.parentId, current.parentId))).limit(1);
+        if (!remaining) await tx.delete(comment)
+          .where(and(eq(comment.issueId, issueId), eq(comment.id, current.parentId), sql`${comment.deletedAt} is not null`));
+      }
       return { deleted: true };
     }
     if (current.body !== edit.expectedBody && current.body !== edit.body) {

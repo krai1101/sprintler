@@ -1,7 +1,7 @@
 "use client";
 
-import { LoadingStatus } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
+import { LoadingStatus } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/http";
 
 export function SettingsQueryState({ error, retry }: { error: Error | null; retry: () => void }) {

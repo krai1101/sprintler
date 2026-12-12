@@ -2,6 +2,8 @@
 
 import { Avatar } from "@base-ui/react/avatar";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { avatarColorClass } from "@/lib/avatar-color";
+import { cn } from "@/lib/utils";
 import { IconPencil, IconUser, IconX } from "@tabler/icons-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
@@ -43,7 +45,9 @@ export function ProfileSettings({ userId, initial, organization, picturesEnabled
   const avatar = (
     <Avatar.Root className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-xs font-semibold">
       {image && <Avatar.Image src={image} alt="Your profile picture" className="size-full object-cover" />}
-      <Avatar.Fallback>{initials || <IconUser aria-hidden className="size-4" />}</Avatar.Fallback>
+      <Avatar.Fallback className={cn("grid size-full place-items-center", initials && avatarColorClass)}>
+        {initials || <IconUser aria-hidden className="size-4" />}
+      </Avatar.Fallback>
     </Avatar.Root>
   );
 

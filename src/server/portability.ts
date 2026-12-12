@@ -6,6 +6,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { isActiveIssueType } from "@/lib/issue-catalog";
 import { issueKey, maxCsvImportIssues } from "@/lib/project-types";
+import { plainRichText } from "@/lib/rich-text";
 import { ApiError } from "./api";
 import { getDatabase } from "./db";
 import { comment, issue, issueEvent, project, sprint, sprintResult, status } from "./db/schema";
@@ -106,7 +107,7 @@ export async function exportProject(userId: string, projectId: string) {
   return {
     filename: access.key + "-issues.csv",
     body: stringify(records.map(({ labelIds, ...row }) => ({
-      key: issueKey(access.key, row.number), ...row, labels: JSON.stringify(labelIds.map((id) => byId.get(id) ?? id)),
+      key: issueKey(access.key, row.number), ...row, description: plainRichText(row.description), labels: JSON.stringify(labelIds.map((id) => byId.get(id) ?? id)),
     })), {
       header: true, escape_formulas: true, columns: ["key", "title", "description", "labels", "priority", "status", "points"],
     }),

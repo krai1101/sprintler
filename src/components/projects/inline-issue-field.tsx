@@ -1,10 +1,17 @@
 "use client";
 
+import { IconPencil } from "@tabler/icons-react";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { errorMessage } from "@/lib/http";
+import { descriptionLimit, readRichText } from "@/lib/rich-text";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { ActionTooltip } from "@/components/ui/tooltip";
+import { RichText } from "./rich-text";
+import { RichTextInput } from "./rich-text-input";
 
 const fieldSurface = "-mx-1 block w-[calc(100%+0.5rem)] rounded-md px-1";
+const descriptionPlaceholder = "Add description…";
 
 export function InlineIssueField({ label, value, multiline = false, disabled, onSave }: {
   label: string;
@@ -46,24 +53,51 @@ export function InlineIssueField({ label, value, multiline = false, disabled, on
     if (restoreFocus) requestAnimationFrame(() => trigger.current?.focus());
   }
 
-  function handleKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function handleKey(event: KeyboardEvent<HTMLElement>) {
     if (event.nativeEvent.isComposing || saving) return;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       setEdit(undefined);
       setError("");
       requestAnimationFrame(() => trigger.current?.focus());
     } else if (event.key === "Enter" && (!multiline || event.ctrlKey || event.metaKey)) {
       event.preventDefault();
+      event.stopPropagation();
       void finish(true);
     }
   }
 
-  if (!edit) return <button type="button" ref={trigger} disabled={disabled} title={"Edit " + label.toLowerCase()}
-    className={cn(fieldSurface, "wrap-break-word text-left outline-offset-2 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring disabled:hover:bg-transparent",
+  function beginEdit() {
+    setEdit({ original: value, draft: value });
+  }
+
+  const errorMessageNode = error && <span id={errorId} role="alert" className="mt-1 block text-xs font-normal tracking-normal text-destructive">{error}</span>;
+  const editorClass = cn(fieldSurface, "bg-transparent text-left outline-none [font:inherit] [letter-spacing:inherit]");
+  if (!edit && multiline && readRichText(value)) {
+    return <div className="group/description relative min-w-0 pr-8">
+      <div onClick={(event) => {
+        if (!disabled && !(event.target instanceof Element && event.target.closest("a")) && window.getSelection()?.isCollapsed) beginEdit();
+      }}>
+        <RichText value={value} />
+      </div>
+      <ActionTooltip label="Edit description" render={<Button ref={trigger} type="button" variant="ghost" size="icon-xs" aria-label="Edit description" disabled={disabled}
+        className="absolute top-0 right-0 text-muted-foreground" onClick={beginEdit}><IconPencil className="size-3.5" aria-hidden /></Button>} />
+    </div>;
+  }
+  if (!edit) return <button type="button" ref={trigger} disabled={disabled}
+    className={cn(fieldSurface, "wrap-break-word text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
       multiline && "whitespace-pre-wrap py-1",
       !value && "text-muted-foreground")}
-    onClick={() => setEdit({ original: value, draft: value })}>{value || "Add a description…"}</button>;
+    onClick={beginEdit}>{value || descriptionPlaceholder}</button>;
+
+  if (multiline) return <>
+    <RichTextInput label={label} value={edit.draft} placeholder={descriptionPlaceholder} disabled={saving} autoFocus maxLength={descriptionLimit}
+      elementClassName={cn(editorClass, "min-h-6 py-1")}
+      onChange={(draft) => { setEdit({ ...edit, draft }); setError(""); }}
+      onBlur={() => { void finish(); }} onKeyDown={handleKey} />
+    {errorMessageNode}
+  </>;
 
   return <>
     <textarea
@@ -74,19 +108,18 @@ export function InlineIssueField({ label, value, multiline = false, disabled, on
       autoFocus
       readOnly={saving}
       rows={1}
-      enterKeyHint={multiline ? undefined : "done"}
-      maxLength={multiline ? 12000 : 200}
+      enterKeyHint="done"
+      maxLength={200}
       value={edit.draft}
       onChange={(event) => {
         const draft = event.target.value;
-        setEdit({ ...edit, draft: multiline ? draft : draft.replace(/[\r\n]+/g, " ") });
+        setEdit({ ...edit, draft: draft.replace(/[\r\n]+/g, " ") });
         setError("");
       }}
       onBlur={() => { void finish(); }}
       onKeyDown={handleKey}
-      className={cn(fieldSurface, "field-sizing-content resize-none wrap-break-word border-0 bg-transparent text-left outline-none [font:inherit] [letter-spacing:inherit]",
-        multiline && "py-1")}
+      className={cn(editorClass, "field-sizing-content resize-none wrap-break-word border-0")}
     />
-    {error && <span id={errorId} role="alert" className="mt-1 block text-xs font-normal tracking-normal text-destructive">{error}</span>}
+    {errorMessageNode}
   </>;
 }

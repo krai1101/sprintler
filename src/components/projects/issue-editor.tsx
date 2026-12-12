@@ -4,36 +4,40 @@ import { Form } from "@/components/ui/form";
 
 import { Switch } from "@base-ui/react/switch";
 import { useQuery } from "@tanstack/react-query";
-import { IconArrowLeft, IconChevronRight, IconDots, IconLink, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconArrowLeft, IconChevronRight, IconCircleCheck, IconCircleDotted, IconCirclePlay, IconDots, IconLink, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
 import Link from "next/link";
-import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { WorkspaceSidebarControls } from "@/components/workspace-sidebar-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SelectOptions } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
-import { Spinner } from "@/components/ui/spinner";
+import { LoadingStatus, Spinner } from "@/components/ui/spinner";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { errorMessage } from "@/lib/http";
 import { issuePath, parseIssuePath, spacePath } from "@/lib/organization-paths";
 import { issueDetailsQuery, issueSearchQuery } from "@/lib/project-queries";
 import { issueKey, priorityLabels } from "@/lib/project-types";
+import { descriptionLimit } from "@/lib/rich-text";
+import { formatSprintDates } from "@/lib/sprint-dates";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
-import { Assignee, IssueStatusMark, Priority, priorityOptions } from "./issue-meta";
+import { Assignee, IssueStatusMark, Priority, issueStatusOptions, priorityOptions } from "./issue-meta";
 import { AssigneePicker } from "./assignee-picker";
 import { InlineIssueField } from "./inline-issue-field";
 import { ComposerPropertyPicker, IssuePropertyPicker } from "./issue-property-picker";
 import { IssueLabelChips, IssueLabelPicker } from "./issue-labels";
 import type { IssueTypeDefinition } from "@/lib/issue-catalog";
 import { IssueComments } from "./issue-comments";
+import { ActivityTime, useActivityTime } from "./activity-time";
 import { MoreIssueItems, useIssueSection } from "./issue-section";
+import { RichText } from "./rich-text";
+import { RichTextInput } from "./rich-text-input";
 import type { IssueDetails, IssueLinkTarget, PatchIssue, ProjectData, ProjectMutation } from "./types";
 
 type CreateTarget = { statusId?: string; sprintId?: string | null; parentId?: string };
+const issueTitleClass = "mt-8 mb-2 py-1.5 wrap-break-word text-2xl leading-8 font-semibold tracking-tight outline-none";
 
 function Field({ children, label }: { children: ReactNode; label: string }) {
   return <div className="grid min-w-0 gap-1.5 text-sm font-medium"><span>{label}</span>{children}</div>;
@@ -97,8 +101,7 @@ function Fields({ data, record, target, typeControl }: {
       <div className={typeControl ? "flex min-w-0 flex-wrap items-center gap-2" : "grid gap-3 sm:grid-cols-2"}>
         {typeControl}
         <IssueFormSelect label="Status" name="statusId" defaultValue={statusId} compact={Boolean(typeControl)}
-          options={data.statuses.map((status) => ({ value: status.id, label: status.name,
-            icon: <IssueStatusMark category={status.category} name="" /> }))} />
+          options={issueStatusOptions(data.statuses)} />
         <input type="hidden" name="assigneeId" value={assignee.id} />
         {typeControl ? assigneePicker : <Field label="Assignee">{assigneePicker}</Field>}
         <IssueFormSelect label="Priority" name="priority" defaultValue={record?.priority ?? "none"} compact={Boolean(typeControl)}
@@ -169,10 +172,10 @@ export function CreateIssueDialog({ data, target, close, mutate }: {
         </DialogHeader>
         <Form onSubmit={submit} className="grid gap-4">
           <fieldset disabled={busy} className="grid min-w-0 gap-2 px-5">
-            <Input ref={titleInput} aria-label="Title" name="title" placeholder="Issue title" value={title} onChange={(event) => { setTitle(event.target.value); setCreated(false); }}
-              className="h-10 rounded-none border-0 bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:ring-0 md:text-lg dark:bg-transparent" maxLength={200} required />
-            <Textarea aria-label="Description" name="description" placeholder="Add a description…" value={description} onChange={(event) => setDescription(event.target.value)}
-              className="min-h-20 resize-y rounded-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent" maxLength={12000} />
+            <Input ref={titleInput} appearance="plain" aria-label="Title" name="title" placeholder="Issue title" value={title} onChange={(event) => { setTitle(event.target.value); setCreated(false); }}
+              className="h-10 px-0 text-lg font-semibold md:text-lg" maxLength={200} required />
+            <RichTextInput label="Description" name="description" placeholder="Add a description…" value={description} onChange={setDescription}
+              disabled={busy} elementClassName="min-h-20 text-[0.9375rem]" maxLength={descriptionLimit} />
             <div className="pt-1">
               <Fields data={data} target={target} typeControl={
                 <IssueLabelPicker scope={data} value={labels} onChange={setLabels} disabled={busy} />
@@ -199,19 +202,57 @@ export function CreateIssueDialog({ data, target, close, mutate }: {
   );
 }
 
-export function IssueScreen({ selection, previewTitle, data, backTo, close, openIssue, createChild, mutate, patchIssue, readOnly }: {
-  selection: string; previewTitle?: string; data: ProjectData; close: () => void; openIssue: (issue: IssueLinkTarget) => void;
+const historyList = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+type SidebarValues = { statusId: string; priority: IssueDetails["priority"]; assigneeId: string | null; assigneeName: string | null; sprintId: string | null };
+type SidebarUpdate = Pick<SidebarValues, "statusId"> | Pick<SidebarValues, "priority"> |
+  Pick<SidebarValues, "assigneeId" | "assigneeName"> | Pick<SidebarValues, "sprintId">;
+
+function sprintOption(sprint: NonNullable<IssueDetails["assignedSprint"]>) {
+  const Icon = sprint.phase === "completed" ? IconCircleCheck : IconCirclePlay;
+  const dates = formatSprintDates(sprint);
+  const phase = sprint.phase === "planned" ? "Upcoming" : sprint.phase === "completed" ? "Completed" : "";
+  return { value: sprint.id, label: sprint.name, detail: [dates, phase].filter(Boolean).join(" · "),
+    icon: <Icon viewBox={Icon === IconCirclePlay ? "1.5 1.5 21 21" : "0 0 24 24"} className={cn("size-3.5 shrink-0 text-muted-foreground",
+      Icon === IconCirclePlay && "[&>path:first-child]:fill-current [&>path:first-child]:[stroke-width:1] [&>path:last-child]:opacity-70")} aria-hidden /> };
+}
+
+const backlogOption = { value: "", label: "Backlog", icon: <IconCircleDotted className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /> };
+
+function historyAction(details: string[]) {
+  return historyList.format(details.map((detail) => /^Status changed to /i.test(detail)
+    ? detail.replace(/^Status changed to /i, "moved to ")
+    : detail.charAt(0).toLowerCase() + detail.slice(1)));
+}
+
+function HistoryEntry({ actor, action, createdAt, now }: {
+  actor: string | null; action: string; createdAt: string | Date; now: number;
+}) {
+  const name = actor ?? "Former member";
+  return <div className="flex items-start gap-2 text-xs text-muted-foreground">
+    <Assignee name={name} decorative />
+    <p className="min-w-0 py-1 wrap-break-word">
+      <span className="font-medium text-foreground">{name}</span> {action} · <ActivityTime value={createdAt} now={now} className="whitespace-nowrap" />
+    </p>
+  </div>;
+}
+
+export function IssueScreen({ selection, previewTitle, data, viewerName, backTo, close, openIssue, createChild, mutate, patchIssue, readOnly }: {
+  selection: string; previewTitle?: string; data: ProjectData; viewerName: string; close: () => void; openIssue: (issue: IssueLinkTarget) => void;
   backTo: string; createChild: (target: CreateTarget) => void; mutate: ProjectMutation; patchIssue: PatchIssue; readOnly: boolean;
 }) {
   const sidebarControls = useContext(WorkspaceSidebarControls);
   const detailsQuery = issueDetailsQuery(data, Number(selection));
-  const { data: record, error: loadError, refetch, isFetching } = useQuery(detailsQuery);
+  const { data: record, dataUpdatedAt, error: loadError, refetch, isFetching } = useQuery(detailsQuery);
+  const activityTime = useActivityTime(dataUpdatedAt);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [propertyDraft, setPropertyDraft] = useState<IssueDetails>();
+  const [sidebarUpdates, setSidebarUpdates] = useState<SidebarUpdate[]>([]);
   const [activityTab, setActivityTab] = useState<"comments" | "history">("comments");
+  const [childrenExpanded, setChildrenExpanded] = useState(true);
+  const childrenId = useId();
   const id = record?.id;
   const { workspaceSlug, key: spaceKey } = data.project;
   const identifier = issueKey(spaceKey, Number(selection));
@@ -232,6 +273,19 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
   async function saveIssuePatch(fields: Record<string, unknown>) {
     if (!id) return;
     await patchIssue(id, fields);
+  }
+
+  async function saveSidebarProperty(change: SidebarUpdate) {
+    setError("");
+    setSuccess("");
+    setSidebarUpdates((updates) => [...updates, change]);
+    try {
+      await saveIssuePatch("assigneeId" in change ? { assigneeId: change.assigneeId } : change);
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setSidebarUpdates((updates) => updates.filter((pendingChange) => pendingChange !== change));
+    }
   }
 
   async function run(action: () => Promise<void>, message: string) {
@@ -270,14 +324,26 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
   const children = useIssueSection(data, record, "children", record?.children ?? []);
   const history = useIssueSection(data, record, "history", record?.activity ?? []);
   const parent = record?.parent;
-  const childAction = record && !readOnly && (
-    <Button variant="ghost" size="sm" className="w-fit text-muted-foreground"
-      onClick={() => createChild({ parentId: record.id })}>
-      <IconPlus aria-hidden /> Add sub-issue
-    </Button>
-  );
-  const status = record && data.statuses.find((item) => item.id === record.statusId);
-  const titleClass = "mt-8 mb-2 py-1.5 wrap-break-word text-2xl leading-8 font-semibold tracking-tight outline-none";
+  const childCount = record?.childTotals?.total ?? children.rows.length;
+  const childDone = record?.childTotals?.done ?? 0;
+  const childAction = record && !readOnly && (childCount > 0
+    ? <ActionTooltip label="Add sub-issue" render={
+      <Button type="button" variant="outline" size="icon-sm" aria-label="Add sub-issue" onClick={() => createChild({ parentId: record.id })}>
+        <IconPlus className="size-3.5" aria-hidden />
+      </Button>} />
+    : <Button type="button" variant="ghost" size="sm" className="w-fit text-muted-foreground" onClick={() => createChild({ parentId: record.id })}>
+        <IconPlus className="size-3.5" aria-hidden /> Add sub-issue
+      </Button>);
+  const sidebar = sidebarUpdates.reduce<SidebarValues>((issue, update) => ({ ...issue, ...update }), {
+    statusId: record?.statusId ?? "", priority: record?.priority ?? "none",
+    assigneeId: record?.assigneeId ?? null, assigneeName: record?.assigneeName ?? null,
+    sprintId: record?.sprintId ?? null,
+  });
+  const status = data.statuses.find((item) => item.id === sidebar.statusId);
+  const sprintOptions = [backlogOption, ...data.sprints.map(sprintOption)];
+  const assignedSprint = record?.assignedSprint;
+  if (assignedSprint && !sprintOptions.some(({ value }) => value === assignedSprint.id)) sprintOptions.push(sprintOption(assignedSprint));
+  const selectedSprint = sprintOptions.find(({ value }) => value === (sidebar.sprintId ?? "")) ?? backlogOption;
   const propertyTextClass = "inline-flex min-h-8 min-w-0 items-center gap-2 text-(length:--text-compact) font-normal";
   const propertyClass = cn(propertyTextClass, "-ml-1 max-w-full justify-start px-1");
   const propertyHeadingClass = "mb-2 font-medium text-muted-foreground";
@@ -303,9 +369,9 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
             </li>
             {parent && <li className="flex min-w-0 items-center gap-1.5">
               <IconChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <Link href={issuePath(workspaceSlug, spaceKey, parent.number, parent.title)} title={parent.title}
+              <ActionTooltip label={parent.title} render={<Link href={issuePath(workspaceSlug, spaceKey, parent.number, parent.title)}
                 className="truncate rounded-sm text-muted-foreground hover:text-foreground"
-                onNavigate={(event) => { event.preventDefault(); if (!busy) openIssue(parent); }}>{issueKey(spaceKey, parent.number)}</Link>
+                onNavigate={(event) => { event.preventDefault(); if (!busy) openIssue(parent); }}>{issueKey(spaceKey, parent.number)}</Link>} />
             </li>}
             <li aria-current="page" className="flex min-w-0 items-center gap-1.5">
               <IconChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -337,20 +403,9 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
       </header>
       <div className="relative mx-auto grid w-full max-w-[108rem] gap-5 px-[var(--issue-gutter)] pt-4 pb-12 [--issue-gutter:1.25rem] sm:pt-6 sm:[--issue-gutter:2rem] lg:[--issue-gutter:clamp(2.5rem,6%,6rem)]">
           {loadError && !isFetching && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">{errorMessage(loadError)}<Button variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button></div>}
-          {loading && <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(12rem,0.5fr)] md:gap-x-10 xl:gap-x-[clamp(3rem,5vw,5.5rem)]">
-            <div className="grid min-w-0 gap-4">
-              {previewTitle ? <h1 id="issue-screen-title" tabIndex={-1} className={titleClass}>{previewTitle}</h1>
-                : <div className="mt-8 mb-2 py-1.5"><Skeleton aria-hidden className="h-8 w-2/3 max-w-96" /></div>}
-              <div role="status">
-                <span className="sr-only">Loading issue details</span>
-                <Skeleton aria-hidden className="my-2 h-4 w-3/4 max-w-80" />
-              </div>
-            </div>
-            <div aria-hidden className="hidden gap-3 self-start md:mt-12 md:grid">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-4 w-24" />
-            </div>
+          {loading && <div>
+            {previewTitle && <h1 id="issue-screen-title" tabIndex={-1} className={issueTitleClass}>{previewTitle}</h1>}
+            <LoadingStatus label="Loading issue details" className="min-h-40" iconClassName="size-5" />
           </div>}
           {record && (
             <>
@@ -358,11 +413,11 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
               <div className="grid items-start gap-x-10 gap-y-7 md:grid-cols-[minmax(0,1fr)_minmax(12rem,0.5fr)] xl:gap-x-[clamp(3rem,5vw,5.5rem)]">
                 <div className="grid min-w-0 gap-5 lg:gap-7">
                   <div className="grid min-w-0 gap-4">
-                    <h1 id="issue-screen-title" tabIndex={-1} className={titleClass}>{readOnly ? record.title :
+                    <h1 id="issue-screen-title" tabIndex={-1} className={issueTitleClass}>{readOnly ? record.title :
                       <InlineIssueField label="Title" value={record.title} disabled={busy} onSave={(next, expected) => saveText("title", next, expected)} />}</h1>
                     {error && !propertyDraft && !confirmDelete && <p role="alert" className="rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
                     <section aria-label="Description" className="text-[0.9375rem] leading-6">
-                      {readOnly ? <p className="whitespace-pre-wrap wrap-break-word">{record.description || "No description yet."}</p> :
+                      {readOnly ? <RichText value={record.description || "No description yet."} /> :
                         <InlineIssueField label="Description" multiline value={record.description} disabled={busy} onSave={(next, expected) => saveText("description", next, expected)} />}
                     </section>
                   </div>
@@ -375,22 +430,44 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
                       </div>)}
                     </dl>
                   </details>}
-                  {parent && <Button variant="outline" size="sm" className="w-fit" onClick={() => openIssue(parent)}>Parent: {issueKey(data.project.key, parent.number)}</Button>}
-                  {children.rows.length > 0 ? <section className="grid gap-2.5">
+                  {childCount > 0 ? <section aria-label="Sub-issues" className="grid gap-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-semibold">Sub-issues</h3>
+                      <div className="flex min-w-0 items-center gap-3 text-(length:--text-compact) text-muted-foreground">
+                        <h3 className="font-medium">
+                          <Button type="button" variant="ghost" size="sm" aria-expanded={childrenExpanded} aria-controls={childrenId}
+                            className="gap-1.5 rounded-md px-1.5" onClick={() => setChildrenExpanded(!childrenExpanded)}>
+                            <IconChevronRight aria-hidden className={cn("size-3.5", childrenExpanded && "rotate-90")} /> Sub-issues
+                          </Button>
+                        </h3>
+                        <span className="inline-flex items-center gap-1.5 tabular-nums" role="progressbar"
+                          aria-label="Completed sub-issues" aria-valuemin={0} aria-valuemax={childCount} aria-valuenow={childDone}>
+                          <svg viewBox="0 0 16 16" className="size-3.5" aria-hidden="true" fill="none" strokeWidth={2}>
+                            <circle cx={8} cy={8} r={6} className="stroke-border" />
+                            {childDone > 0 && <circle cx={8} cy={8} r={6} pathLength={100} transform="rotate(-90 8 8)"
+                              className="stroke-action" strokeDasharray={`${100 * childDone / childCount} 100`} />}
+                          </svg>
+                          <span aria-hidden="true">{childDone}/{childCount}</span>
+                        </span>
+                      </div>
                       {childAction}
                     </div>
-                    <div className="divide-y rounded-md border">
-                      {children.rows.map((child) => <Button key={child.id} variant="ghost" className="w-full justify-start" onClick={() => openIssue(child)}>
-                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{issueKey(data.project.key, child.number)}</span>
-                        <span className="min-w-0 flex-1 truncate text-left">{child.title}</span>
-                        <span className="hidden shrink-0 sm:block">
-                          <IssueLabelChips labels={child.labels} limit={2} />
-                        </span>
-                      </Button>)}
+                    <div id={childrenId} hidden={!childrenExpanded}>
+                      <ul className="grid gap-0.5">
+                        {children.rows.map((child) => (
+                          <li key={child.id} className="min-w-0">
+                            <Button type="button" variant="ghost" size="sm" className="h-auto min-h-9 w-full justify-start gap-2.5 rounded-md px-2.5 hover:bg-muted/55"
+                              onClick={() => openIssue(child)}>
+                              <IssueStatusMark name={child.statusName} category={child.statusCategory} className="shrink-0" />
+                              <span className="sr-only">{issueKey(spaceKey, child.number)}</span>
+                              <span className="min-w-0 flex-1 truncate text-left">{child.title}</span>
+                              <span className="hidden min-w-0 max-w-[35%] sm:block"><IssueLabelChips labels={child.labels} limit={2} /></span>
+                              <Assignee name={child.assigneeName} compact />
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                      <MoreIssueItems section={children} label="Load more sub-issues" />
                     </div>
-                    <MoreIssueItems section={children} label="Load more sub-issues" />
                   </section> : childAction}
                 </div>
                 <aside aria-label="Issue details" className="grid min-w-0 gap-7 border-t pt-5 text-(length:--text-compact) md:sticky md:top-5 md:row-span-2 md:mt-10 md:border-0 md:pt-2">
@@ -398,40 +475,49 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
                     <h3 id="issue-properties" className={propertyHeadingClass}>Properties</h3>
                     <dl className="grid">
                     <dt className="sr-only">Status</dt><dd className="min-w-0">
-                      {readOnly ? <span className={propertyTextClass}><IssueStatusMark category={status?.category} name="" />{status?.name ?? "Unknown"}</span> :
-                        <IssuePropertyPicker label="Change issue status" value={record.statusId} disabled={busy}
-                          options={data.statuses.map((item) => ({ value: item.id, label: item.name }))}
-                          onChange={(statusId) => run(() => saveIssuePatch({ statusId }), "Status updated.")}
+                      {readOnly ? <span className={propertyTextClass}><IssueStatusMark category={status?.category} name={status?.name ?? "Unknown"} decorative />{status?.name ?? "Unknown"}</span> :
+                        <IssuePropertyPicker label="Change issue status" value={sidebar.statusId} disabled={busy}
+                          options={issueStatusOptions(data.statuses)}
+                          onChange={(statusId) => saveSidebarProperty({ statusId })}
                           className={propertyClass}>
-                          <IssueStatusMark category={status?.category} name="" /><span className="truncate">{status?.name ?? "Unknown"}</span>
+                          <IssueStatusMark category={status?.category} name={status?.name ?? "Unknown"} decorative /><span className="truncate">{status?.name ?? "Unknown"}</span>
                         </IssuePropertyPicker>}
                     </dd>
                     <dt className="sr-only">Priority</dt><dd>
                       {readOnly ? <span className={propertyTextClass}><Priority value={record.priority} decorative />{priorityLabels[record.priority]}</span> :
-                        <IssuePropertyPicker label="Change issue priority" value={record.priority} disabled={busy}
+                        <IssuePropertyPicker label="Change issue priority" value={sidebar.priority} disabled={busy}
                           options={priorityOptions}
-                          onChange={(priority) => run(() => saveIssuePatch({ priority }), "Priority updated.")}
+                          onChange={(priority) => saveSidebarProperty({ priority })}
                           className={propertyClass}>
-                          <Priority value={record.priority} decorative />{record.priority === "none" ? "Set priority" : priorityLabels[record.priority]}
+                          <Priority value={sidebar.priority} decorative />{sidebar.priority === "none" ? "Set priority" : priorityLabels[sidebar.priority]}
                         </IssuePropertyPicker>}
                     </dd>
                     <dt className="sr-only">Assignee</dt><dd className="min-w-0 break-words">
                       {readOnly ? <span className={propertyTextClass}><Assignee name={record.assigneeName} label compact /></span> :
-                        <AssigneePicker scope={data} label="Change issue assignee" value={record.assigneeId ?? ""} assigneeName={record.assigneeName}
+                        <AssigneePicker scope={data} label="Change issue assignee" value={sidebar.assigneeId ?? ""} assigneeName={sidebar.assigneeName}
                           disabled={busy} className={propertyClass}
-                          onChange={(assigneeId) => { if ((assigneeId || null) !== record.assigneeId) void run(() => saveIssuePatch({ assigneeId: assigneeId || null }), "Assignee updated."); }} />}
+                          onChange={(assigneeId, assigneeName) => { if ((assigneeId || null) !== sidebar.assigneeId) void saveSidebarProperty({ assigneeId: assigneeId || null, assigneeName }); }} />}
                     </dd>
+                    {data.project.kind === "scrum" && <>
+                      <dt className="sr-only">Sprint</dt><dd className="min-w-0">
+                        {readOnly ? <span className={propertyTextClass}>{selectedSprint.icon}{selectedSprint.label}</span> :
+                          <IssuePropertyPicker label="Change issue sprint" value={sidebar.sprintId ?? ""} disabled={busy}
+                            options={sprintOptions}
+                            onChange={(sprintId) => saveSidebarProperty({ sprintId: sprintId || null })} className={propertyClass}>
+                            {selectedSprint.icon}<span className="truncate">{selectedSprint.label}</span>
+                          </IssuePropertyPicker>}
+                      </dd>
+                    </>}
                     </dl>
                   </section>
                   <section aria-labelledby="issue-labels">
                     <h3 id="issue-labels" className={propertyHeadingClass}>Labels</h3>
-                    <IssueLabelChips labels={record.labels} className="text-(length:--text-compact)">
-                      {!readOnly && <IssueLabelPicker scope={data} value={record.labels} valueIds={record.labelIds} disabled={busy}
+                    {readOnly ? <IssueLabelChips labels={record.labels} className="text-(length:--text-compact)" /> :
+                      <IssueLabelPicker scope={data} value={record.labels} valueIds={record.labelIds} disabled={busy}
                         save={async (labelIds, expectedLabelIds) => {
                           try { await saveIssuePatch({ labelIds, expectedLabelIds }); }
                           catch (error) { void refetch(); throw error; }
                         }} />}
-                    </IssueLabelChips>
                     {readOnly && record.labelIds.length === 0 && <p className="text-muted-foreground">No labels</p>}
                   </section>
                 </aside>
@@ -443,18 +529,12 @@ export function IssueScreen({ selection, previewTitle, data, backTo, close, open
                       <Button size="sm" variant="ghost" className={activityToggleClass} aria-pressed={activityTab === "history"} onClick={() => setActivityTab("history")}>History</Button>
                     </div>
                   </div>
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                    <Assignee name={record.reporter ?? "Former member"} label />
-                    <span>created this issue</span>
-                    <time dateTime={new Date(record.createdAt).toISOString()}>{new Date(record.createdAt).toLocaleDateString()}</time>
-                  </p>
-                  <IssueComments data={data} issue={record} readOnly={readOnly} active={activityTab === "comments"} />
+                  <IssueComments data={data} issue={record} viewerName={viewerName} now={activityTime} readOnly={readOnly} active={activityTab === "comments"} />
                   {activityTab === "history" && <>
-                    {!history.rows.length && <p className="text-sm text-muted-foreground">No changes recorded yet.</p>}
-                    {history.rows.map((item) => <div key={item.id} className="text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">{item.actor ?? "Former member"}</span> · {item.details.join(", ")} · {new Date(item.createdAt).toLocaleDateString()}
-                    </div>)}
+                    {history.rows.map((item) => <HistoryEntry key={item.id} actor={item.actor} action={historyAction(item.details)}
+                      createdAt={item.createdAt} now={activityTime} />)}
                     <MoreIssueItems section={history} label="Load older history" />
+                    <HistoryEntry actor={record.reporter} action="created this issue" createdAt={record.createdAt} now={activityTime} />
                   </>}
                 </section>
               </div>

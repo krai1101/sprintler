@@ -8,6 +8,7 @@ import { NewProjectButton } from "@/components/projects/project-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectOptions } from "@/components/ui/select";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { downloadCsv } from "@/lib/download-csv";
 import { spacePath } from "@/lib/organization-paths";
 import { settingsHref } from "@/lib/settings-navigation";
@@ -35,7 +36,7 @@ export function SettingsSpaceDirectory({ userId, workspaceId, organizationSlug }
 
 export function SpaceDirectory({ initialData, userId, workspaceId, organizationSlug, linkToSettings = false, transfer = false, initialFilter = "active" }: {
   initialData?: Directory; userId: string; workspaceId: string; organizationSlug: string;
-  linkToSettings?: boolean; transfer?: boolean; initialFilter?: "active" | "archived";
+  linkToSettings?: boolean; transfer?: boolean; initialFilter?: Filter;
 }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>(initialFilter);
@@ -136,7 +137,7 @@ export function SpaceDirectory({ initialData, userId, workspaceId, organizationS
                       <span className="shrink-0 font-mono text-xs text-muted-foreground">{space.key}</span>
                     </Link>
                   </th>
-                  <td className="hidden truncate px-3 text-muted-foreground md:table-cell" title={space.description}>{space.description || "—"}</td>
+                  <ActionTooltip label={space.description} render={<td className="hidden truncate px-3 text-muted-foreground md:table-cell">{space.description || "—"}</td>} />
                   <td className="hidden px-3 text-muted-foreground sm:table-cell">{workflowLabels[space.kind]}</td>
                   <td className="hidden px-3 text-right text-muted-foreground tabular-nums xl:table-cell">{space.members}</td>
                   <td className="hidden px-3 text-right text-muted-foreground tabular-nums xl:table-cell">{space.issues}</td>

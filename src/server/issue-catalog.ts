@@ -46,7 +46,7 @@ async function organizationStarters(workspaceId: string, db: Database | Transact
   return starterIssueTypes.map((type) => ({ ...type, ...settings.find((setting) => setting.typeKey === type.id) }));
 }
 
-export async function labelsById(workspaceId: string, projectIds: string[], ids: string[], db = getDatabase()): Promise<IssueTypeDefinition[]> {
+export async function labelsById(workspaceId: string, projectIds: string[], ids: string[], db: Database | Transaction = getDatabase()): Promise<IssueTypeDefinition[]> {
   const keys = new Set(ids);
   const customIds = [...keys].filter((id) => idSchema.safeParse(id).success);
   const [starters, custom] = await Promise.all([

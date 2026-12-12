@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { SettingsGroup, SettingsSectionId } from "@/lib/settings-navigation";
 import { cn } from "@/lib/utils";
+import { ActionTooltip } from "@/components/ui/tooltip";
 
 const icons = {
   profile: IconUser, preferences: IconAdjustments, security: IconLock, workspace: IconSettings, spaces: IconPlanet,
@@ -136,12 +137,12 @@ export function SettingsNavigation({ backTo, groups, section }: {
           <IconArrowLeft aria-hidden /> Back to app
         </SettingsBackLink>
         {navigation()}
-        <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls="settings-sidebar"
+        <ActionTooltip label="Drag to resize the settings sidebar" side="right" render={<div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls="settings-sidebar"
           aria-label="Resize settings sidebar" aria-valuemin={minimumWidth} aria-valuemax={maximumWidth} aria-valuenow={width}
-          title="Drag to resize the settings sidebar" onPointerDown={startResize} onPointerMove={resize} onPointerUp={finishResize}
+          onPointerDown={startResize} onPointerMove={resize} onPointerUp={finishResize}
           onLostPointerCapture={finishResize} onPointerCancel={finishResize} onKeyDown={resizeWithKeyboard}
           className={cn("absolute inset-y-2 -right-1 z-10 w-2 cursor-col-resize touch-none outline-none before:absolute before:inset-y-0 before:left-1/2 before:w-px hover:before:bg-foreground/35 focus-visible:before:bg-ring",
-            dragWidth !== undefined && "before:bg-foreground/50")} />
+            dragWidth !== undefined && "before:bg-foreground/50")} />} />
       </aside>
       <Sheet open={open} onOpenChange={setOpen}>
         <header className="flex h-11 shrink-0 items-center gap-1.5 border-b bg-background px-3 lg:hidden">

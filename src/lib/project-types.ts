@@ -2,6 +2,7 @@ export const issueTypes = ["epic", "story", "task", "bug", "subtask"] as const;
 export const priorities = ["none", "urgent", "high", "medium", "low"] as const;
 export const statusCategories = ["todo", "in_progress", "done"] as const;
 export const projectKinds = ["scrum", "kanban"] as const;
+export const plannedSprintLimit = 15;
 export const sprintMoveLimit = 100;
 export const issuePageSize = 50;
 export const issueSectionPageSize = 25;

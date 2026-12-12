@@ -330,8 +330,15 @@ export const comment = sprintler.table("comment", {
   issueId: uuid("issue_id").notNull().references(() => issue.id, { onDelete: "cascade" }),
   authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
   body: text("body").notNull(),
+  parentId: uuid("parent_id"),
+  deletedAt: date("deleted_at"),
   createdAt: date("created_at").defaultNow().notNull(),
-}, (table) => [index("comment_issue_idx").on(table.issueId, table.createdAt)]);
+}, (table) => [
+  index("comment_issue_idx").on(table.issueId, table.createdAt),
+  uniqueIndex("comment_issue_id_idx").on(table.issueId, table.id),
+  index("comment_thread_page_idx").on(table.issueId, table.parentId, table.createdAt, table.id),
+  foreignKey({ name: "comment_issue_parent_fk", columns: [table.issueId, table.parentId], foreignColumns: [table.issueId, table.id] }).onDelete("cascade"),
+]);
 
 export const issueEvent = sprintler.table("issue_event", {
   id: uuid("id").defaultRandom().primaryKey(),

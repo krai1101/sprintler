@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PageLoading } from "@/components/page-loading";
 import { errorMessage } from "@/lib/http";
@@ -14,7 +15,7 @@ import { issueSearchQuery } from "@/lib/project-queries";
 import { issueKey, priorityLabels } from "@/lib/project-types";
 import { cn } from "@/lib/utils";
 import { IssueContextMenu, type IssueActions } from "./issue-actions";
-import { Assignee, IssueStatusMark, Priority, priorityOptions } from "./issue-meta";
+import { Assignee, IssueStatusMark, Priority, issueStatusOptions, priorityOptions } from "./issue-meta";
 import { IssueLabelChips } from "./issue-labels";
 import { IssuePropertyPicker } from "./issue-property-picker";
 import type { IssuePropertyChange, IssueRow, ProjectData } from "./types";
@@ -113,7 +114,7 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
             className={cn("flex min-h-0 min-w-0 flex-col rounded-lg bg-muted/40 transition-colors", dragColumn === column.id && "bg-action/8 ring-1 ring-inset ring-action/45")}
           >
             <header className="flex min-h-12 shrink-0 items-center gap-2 px-3">
-              <IssueStatusMark category={column.category} name="" className="shrink-0" />
+              <IssueStatusMark category={column.category} name={column.name} decorative className="shrink-0" />
               <h3 className="min-w-0 truncate font-medium">{column.name}</h3>
               <span className="text-xs tabular-nums text-muted-foreground" aria-label={rows.length + " issues"}>{rows.length}</span>
               <div className="ml-auto flex items-center gap-0.5">
@@ -135,9 +136,10 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
                   onDragStart={(event) => { event.dataTransfer.setData(dragKey, issue.id); event.dataTransfer.effectAllowed = "move"; }}
                   onDragEnd={() => setDragColumn("")}
                   onDrop={(event) => drop(event, column.id, issue.id)}
-                  className="min-w-0 rounded-lg border border-border/75 bg-card shadow-xs transition-colors hover:border-input"
+                  className="min-w-0 rounded-lg border border-border/75 bg-card shadow-xs transition-colors hover:bg-[color-mix(in_oklab,var(--card),var(--accent)_45%)]"
                 >
-                  <button type="button" onClick={(event) => { if (event.button === 0) actions.open(issue); }} className="block w-full space-y-2 rounded-lg p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                  <button type="button" onClick={(event) => { if (event.button === 0) actions.open(issue); }}
+                    className="block w-full space-y-2 rounded-lg p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
                     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                       <span className="shrink-0 tabular-nums">{issueKey(data.project.key, issue.number)}</span>
                       {issue.parentTitle && <><IconChevronRight className="size-3 shrink-0" aria-hidden /><span className="truncate">{issue.parentTitle}</span></>}
@@ -167,7 +169,7 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
           {hiddenColumns.map((column) => <li key={column.id}>
             <Button size="sm" variant="outline" aria-label={"Show " + column.name + " column"} onClick={() => setColumnHidden(column.id, false)}
               className="h-9 w-full justify-start rounded-lg px-2.5">
-              <IssueStatusMark category={column.category} name="" />
+              <IssueStatusMark category={column.category} name={column.name} decorative />
               <span className="min-w-0 truncate">{column.name}</span>
               <IconEye className="ml-auto text-muted-foreground" aria-hidden />
             </Button>
@@ -217,7 +219,7 @@ export function IssueList({ data, issues, actions, plan, reorder, updateProperti
   showPoints?: boolean;
 }) {
   const statuses = new Map(data.statuses.map((status) => [status.id, status]));
-  const statusOptions = data.statuses.map((status) => ({ value: status.id, label: status.name }));
+  const statusOptions = issueStatusOptions(data.statuses);
   const sprints = data.sprints.filter((sprint) => sprint.phase !== "completed");
   if (!issues.length) return <p className="rounded-xl border border-dashed bg-card px-4 py-8 text-center text-(length:--text-compact) text-muted-foreground">No issues here.</p>;
 
@@ -227,7 +229,7 @@ export function IssueList({ data, issues, actions, plan, reorder, updateProperti
         const key = issueKey(data.project.key, issue.number);
         const selected = selection?.ids.has(issue.id) ?? false;
         const status = statuses.get(issue.statusId);
-        const statusMark = <IssueStatusMark name={status?.name ?? "Unknown"} category={status?.category} />;
+        const statusMark = <IssueStatusMark name={status?.name ?? "Unknown"} category={status?.category} decorative={Boolean(updateProperties)} />;
         const planningItems = (plan || reorder) && <>
           {plan && <DropdownMenuSub>
             <DropdownMenuSubTrigger>Move to</DropdownMenuSubTrigger>
@@ -250,12 +252,11 @@ export function IssueList({ data, issues, actions, plan, reorder, updateProperti
             <li className={cn("group/issue-row flex min-h-10 min-w-0 items-center gap-1 rounded-md px-2 text-(length:--text-compact) sm:gap-2 sm:px-3",
               selected ? "bg-action/8 hover:bg-action/12" : "hover:bg-muted/55 focus-within:bg-muted/40")}>
               {selection && <label className="grid size-5 shrink-0 cursor-pointer place-items-center">
-                <input type="checkbox" className={cn("size-3.5 cursor-pointer accent-action",
+                <ActionTooltip label="Select to move between sprints or backlog" render={<input type="checkbox" className={cn("size-3.5 cursor-pointer accent-action",
                   selection.ids.size === 0 && "opacity-0 group-hover/issue-row:opacity-100 group-focus-within/issue-row:opacity-100 [@media(hover:none)]:opacity-100")}
                   aria-label={"Select " + key + " " + issue.title}
-                  title="Select to move between sprints or backlog"
                   checked={selected} disabled={selection.disabled || (selection.atLimit && !selected)}
-                  onChange={(event) => selection.toggle(issue, event.currentTarget.checked)} />
+                  onChange={(event) => selection.toggle(issue, event.currentTarget.checked)} />} />
               </label>}
               {updateProperties ? <>
                 <IssuePropertyPicker label={`Change priority for ${key}: ${priorityLabels[issue.priority]}`} value={issue.priority} options={priorityOptions}
