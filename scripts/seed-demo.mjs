@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import nextEnv from "@next/env";
+import { hashPassword } from "better-auth/crypto";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { postgresConnectionString } from "../src/server/db/connection.ts";
-import { comment, issue, issueEvent, membership, project, spaceMember, sprint, sprintResult, status, user, workspace } from "../src/server/db/schema.ts";
+import { account, comment, issue, issueEvent, membership, project, spaceMember, sprint, sprintResult, status, user, workspace } from "../src/server/db/schema.ts";
+import { demoEmail, demoPassword, demoUserId } from "../src/lib/demo-account.ts";
 
 const demoName = "Northstar Studio (Demo)";
 const team = ["Maya Chen", "Jordan Patel", "Elena Reyes", "Sam Okafor", "Riley Park"];
@@ -36,8 +38,9 @@ const issues = [
 ];
 
 const email = process.argv[2]?.trim().toLowerCase();
+const publicDemo = email === "--public";
 if (!email || process.argv.length !== 3) {
-  console.error("Usage: npm run db:seed-demo -- <existing account email>");
+  console.error("Usage: npm run db:seed-demo -- --public or npm run db:seed-demo -- <existing account email>");
   process.exit(1);
 }
 
@@ -52,20 +55,26 @@ function calendarDate(days) {
 }
 
 async function seed(db) {
+  const password = publicDemo ? await hashPassword(demoPassword) : undefined;
   return db.transaction(async (tx) => {
-    const [owner] = await tx.select({ id: user.id }).from(user).where(eq(user.email, email));
+    const [owner] = publicDemo ? [{ id: demoUserId }]
+      : await tx.select({ id: user.id }).from(user).where(eq(user.email, email));
     if (!owner) return null;
-
     const scope = "sprintler-northstar-demo:" + owner.id;
     const hash = createHash("sha256").update(scope).digest("hex");
     const workspaceId = hash.replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-4$3-a$4-$5");
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${scope}))`);
     const [existing] = await tx.select({ spaceKey: project.key, organizationSlug: workspace.slug }).from(project)
-      .innerJoin(workspace, eq(workspace.id, project.workspaceId)).where(eq(project.workspaceId, workspaceId));
+      .innerJoin(workspace, eq(workspace.id, project.workspaceId)).where(eq(project.workspaceId, workspaceId))
+      .orderBy(project.key);
     if (existing) return { ...existing, created: false };
 
-    const organizationSlug = "northstar-studio-demo-" + hash.slice(0, 16);
+    const organizationSlug = publicDemo ? "northstar-studio-demo" : "northstar-studio-demo-" + hash.slice(0, 16);
     const spaceKey = "FIELD";
+    if (publicDemo) {
+      await tx.insert(user).values({ id: demoUserId, name: "Demo Visitor", email: demoEmail, emailVerified: true });
+      await tx.insert(account).values({ id: randomUUID(), userId: demoUserId, accountId: demoUserId, providerId: "credential", password });
+    }
     await tx.insert(workspace).values({ id: workspaceId, name: demoName, slug: organizationSlug });
     const demoUsers = await tx.insert(user).values(team.map((name, index) => ({
       id: randomUUID(),
@@ -73,14 +82,14 @@ async function seed(db) {
       email: `northstar-${workspaceId}-${index}@example.test`,
     }))).returning({ id: user.id });
     await tx.insert(membership).values([
-      { workspaceId, userId: owner.id, role: "owner" },
-      ...demoUsers.map(({ id }, index) => ({ workspaceId, userId: id, role: index === 0 ? "admin" : "member" })),
+      { workspaceId, userId: owner.id, role: publicDemo ? "member" : "owner" },
+      ...demoUsers.map(({ id }, index) => ({ workspaceId, userId: id, role: index === 0 ? (publicDemo ? "owner" : "admin") : "member" })),
     ]);
 
     const projectId = randomUUID();
     await tx.insert(project).values({ id: projectId, workspaceId, name: "Field Guide", key: spaceKey, kind: "scrum", nextIssueNumber: issues.length + 1 });
     await tx.insert(spaceMember).values([
-      { workspaceId, projectId, userId: owner.id, role: "admin" },
+      { workspaceId, projectId, userId: owner.id, role: publicDemo ? "member" : "admin" },
       ...demoUsers.map(({ id }, index) => ({ workspaceId, projectId, userId: id, role: index === 0 ? "admin" : "member" })),
     ]);
     const states = [
@@ -121,8 +130,39 @@ async function seed(db) {
       { issueId: ids[2], actorId: demoUsers[2].id, details: ["Status changed to In Progress"], createdAt: dateFromToday(-2) },
       { issueId: ids[3], actorId: demoUsers[4].id, details: ["Status changed to In Review"], createdAt: dateFromToday(-1) },
     ]);
+    if (publicDemo) await seedSupportSpace(tx, workspaceId, demoUsers);
     return { organizationSlug, spaceKey, created: true };
   });
+}
+
+async function seedSupportSpace(tx, workspaceId, demoUsers) {
+  const projectId = randomUUID();
+  const tickets = [
+    { title: "Create a troubleshooting checklist for sign-in", state: 0, label: "task", body: "Cover expired links, mistyped email addresses, and browser settings." },
+    { title: "Explain why archived guides are hidden from search", state: 0, label: "story" },
+    { title: "Fix the link to the guide export instructions", state: 1, label: "bug" },
+    { title: "Review screenshots in the offline guide", state: 2, label: "task" },
+    { title: "Add keyboard navigation to the help center", state: 3, label: "story" },
+    { title: "Publish the first support FAQ", state: 3, label: "task" },
+  ];
+  await tx.insert(project).values({
+    id: projectId, workspaceId, name: "Support Desk", key: "HELP", kind: "kanban", nextIssueNumber: tickets.length + 1,
+  });
+  await tx.insert(spaceMember).values([
+    { workspaceId, projectId, userId: demoUserId, role: "member" },
+    ...demoUsers.map(({ id }, index) => ({ workspaceId, projectId, userId: id, role: index === 0 ? "admin" : "member" })),
+  ]);
+  const states = [
+    ["To Do", "todo"], ["In Progress", "in_progress"], ["In Review", "in_progress"], ["Done", "done"],
+  ].map(([name, category], index) => ({ id: randomUUID(), projectId, name, category, position: index + 1 }));
+  await tx.insert(status).values(states);
+  await tx.insert(issue).values(tickets.map(({ title, state, label, body }, index) => ({
+    projectId, number: index + 1, title, description: body, type: label, labelIds: [label],
+    statusId: states[state].id, assigneeId: state === 0 ? null : demoUsers[index % demoUsers.length].id,
+    reporterId: demoUsers[0].id, priority: label === "bug" ? "high" : "medium",
+    boardRank: (index + 1) * 1024, backlogRank: (index + 1) * 1024,
+    createdAt: dateFromToday(-7 + index), updatedAt: dateFromToday(-1),
+  })));
 }
 
 try {
@@ -137,6 +177,7 @@ try {
     } else {
       console.log(result.created ? "Created Northstar Studio (Demo)." : "Northstar Studio (Demo) already exists.");
       console.log(`/${result.organizationSlug}/${result.spaceKey}?view=backlog`);
+      if (publicDemo) console.log(`/${result.organizationSlug}/HELP`);
     }
   } finally {
     await pool.end();

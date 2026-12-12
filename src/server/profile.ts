@@ -2,6 +2,7 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { demoAccountLocked, demoUserId } from "@/lib/demo-account";
 import { usernamePattern } from "@/lib/profile";
 import { ApiError } from "./api";
 import { getDatabase } from "./db";
@@ -23,6 +24,7 @@ export async function readProfile(userId: string) {
 }
 
 export async function updateProfile(userId: string, input: z.infer<typeof profileInput>) {
+  if (userId === demoUserId) throw new ApiError(403, demoAccountLocked);
   try {
     const [profile] = await getDatabase().update(user)
       .set({ ...input, username: input.username || null, updatedAt: new Date() })
@@ -39,6 +41,7 @@ export async function updateProfile(userId: string, input: z.infer<typeof profil
 }
 
 export function setProfilePicture(userId: string, image: string | null) {
+  if (userId === demoUserId) throw new ApiError(403, demoAccountLocked);
   return getDatabase().transaction(async (tx) => {
     const [previous] = await tx.select({ image: user.image }).from(user).where(eq(user.id, userId)).for("update");
     if (!previous) throw new ApiError(404, "Profile not found.");

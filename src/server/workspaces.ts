@@ -3,6 +3,7 @@ import "server-only";
 import { and, asc, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { demoUserId } from "@/lib/demo-account";
 import { lastOrganizationCookie, reservedOrganizationSlug, slugMaxLength, slugPattern, suggestSlug, validSlug } from "@/lib/organization-paths";
 import { ApiError } from "./api";
 import { getDatabase } from "./db";
@@ -63,6 +64,7 @@ export const organizationInput = z.object({
 }).strict();
 
 export function createWorkspace(userId: string, input: z.infer<typeof organizationInput>) {
+  if (userId === demoUserId) throw new ApiError(403, "The shared demo account can only use the sample organization.");
   const { name, firstSpace } = input;
   const slug = input.slug ?? suggestSlug(name);
   if (!validSlug(slug) || reservedOrganizationSlug(slug)) throw new ApiError(400, "Choose a different organization URL.");

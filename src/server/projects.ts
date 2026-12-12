@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, asc, desc, eq, exists, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { demoAccountLocked, demoUserId } from "@/lib/demo-account";
 import { spaceKeyPattern } from "@/lib/organization-paths";
 import { projectKinds, statusCategories } from "@/lib/project-types";
 import { ApiError, idSchema } from "./api";
@@ -246,6 +247,7 @@ async function removeSpaceMember(tx: Transaction, projectId: string, userId: str
 }
 
 export function leaveSpace(userId: string, projectId: string) {
+  if (userId === demoUserId) throw new ApiError(403, demoAccountLocked);
   return getDatabase().transaction(async (tx) => {
     const initial = await projectAccess(userId, projectId, tx);
     await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, initial.workspaceId)).for("update");

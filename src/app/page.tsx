@@ -2,11 +2,8 @@ import Link from "next/link";
 import { PublicHeader } from "@/components/public-header";
 import { IssuePreview } from "@/components/issue-preview";
 import { buttonVariants } from "@/components/ui/button";
-import { emailConfigured } from "@/server/email";
 
 export default function HomePage() {
-  const canRegister = process.env.NODE_ENV !== "production" || emailConfigured();
-
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       <PublicHeader />
@@ -18,7 +15,7 @@ export default function HomePage() {
               Plan sprints, track issues, and see what shipped. Run Scrum with a backlog or keep work moving on a Kanban board.
             </p>
             <div className="grid justify-items-start gap-2">
-              <Link href={canRegister ? "/sign-up" : "/sign-in"} className={buttonVariants({ size: "lg" })}>{canRegister ? "Start free trial" : "Sign in"}</Link>
+              <Link href="/sign-up" className={buttonVariants({ size: "lg" })}>Create an account</Link>
             </div>
           </div>
           <IssuePreview />

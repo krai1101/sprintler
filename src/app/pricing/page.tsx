@@ -2,7 +2,6 @@ import { IconCheck } from "@tabler/icons-react";
 import Link from "next/link";
 import { PublicHeader } from "@/components/public-header";
 import { buttonVariants } from "@/components/ui/button";
-import { emailConfigured } from "@/server/email";
 
 const features = [
   "Scrum sprint planning, backlogs, and Kanban boards",
@@ -13,7 +12,6 @@ const features = [
 ];
 
 export default function PricingPage() {
-  const canRegister = process.env.NODE_ENV !== "production" || emailConfigured();
   return <div className="min-h-dvh bg-background">
     <PublicHeader />
     <main className="mx-auto grid max-w-4xl gap-9 px-5 py-12 sm:px-8 sm:py-20">
@@ -22,7 +20,7 @@ export default function PricingPage() {
         <div className="grid content-start justify-items-start gap-4 bg-canvas p-6 sm:p-8">
           <p><strong className="text-5xl font-semibold tracking-[-0.05em]">$2</strong> <span className="text-sm text-muted-foreground">USD per user / month</span></p>
           <p className="text-sm leading-6 text-muted-foreground">14 days free, no card required. One monthly invoice per organization.</p>
-          <Link href={canRegister ? "/sign-up" : "/sign-in"} className={buttonVariants()}>{canRegister ? "Start free trial" : "Sign in"}</Link>
+          <Link href="/sign-up" className={buttonVariants()}>Start free trial</Link>
         </div>
         <div className="grid content-center gap-3 p-6 sm:p-8">
           <h2 className="text-sm font-semibold">Included in the plan</h2>

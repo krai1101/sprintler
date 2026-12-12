@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { demoAccountLocked, demoUserId } from "@/lib/demo-account";
 import { accountEmailSchema, ApiError } from "./api";
 import { billingAccess, prepareBillingForWorkspaceDeletion, requireWorkspaceWrite } from "./billing";
 import { getDatabase } from "./db";
@@ -251,6 +252,7 @@ async function removeMembership(tx: Transaction, workspaceId: string, memberId: 
 }
 
 export function leaveOrganization(userId: string, workspaceId: string) {
+  if (userId === demoUserId) throw new ApiError(403, demoAccountLocked);
   return getDatabase().transaction(async (tx) => {
     await lockWorkspace(tx, workspaceId);
     const access = await workspaceAccess(userId, workspaceId, tx);
