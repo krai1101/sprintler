@@ -1,20 +1,27 @@
 # Sprintler
 
-Issue tracking and sprint planning for Scrum and Kanban teams.
+Sprintler is an issue tracker and sprint planner for software teams. Each space
+can use Scrum for sprint planning or Kanban for continuous work.
+
+## Features
+
+- Scrum backlogs, sprint planning, and completed sprint results.
+- Kanban boards with drag-and-drop status changes.
+- Issue assignments, labels, sub-issues, and threaded comments.
+- Organization and space membership with separate access controls.
+- CSV import and export for issues.
 
 ## Try the shared demo
 
-Open the website in this repository’s **About** section.
+Open the website listed under **About** on this repository and sign in.
 
 - Email `demo@example.test`
 - Password `TrySprintlerDemo!`
 
-Changes are visible to other demo visitors.
+Northstar Studio has two sample spaces. **Field Guide** uses Scrum and
+**Support Desk** uses Kanban. Changes are visible to other demo visitors.
 
-Northstar Studio has two sample spaces. **Field Guide** uses Scrum and **Support Desk** uses Kanban.
+## Contributing
 
-## What you can do
-
-- Plan sprints, prioritize the backlog, and move issues across a board.
-- Assign issues, organize them with labels and sub-issues, and discuss work in comment threads.
-- Manage organization and space membership and export data as CSV.
+Report bugs or suggest features in [GitHub Issues](https://github.com/krai1101/sprintler/issues).
+Pull requests are welcome.
