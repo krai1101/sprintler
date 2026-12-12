@@ -14,7 +14,7 @@ function createDatabase() {
   if (!connectionString) throw new Error("DATABASE_URL is required.");
 
   const pool = new Pool({
-    connectionString: postgresConnectionString(connectionString),
+    connectionString: postgresConnectionString(connectionString, { transactionPool: true }),
     max: 5,
     connectionTimeoutMillis: 5_000,
   });
