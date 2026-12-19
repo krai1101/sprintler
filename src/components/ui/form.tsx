@@ -7,6 +7,7 @@ type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 function validationMessage(field: Field) {
   const { validity } = field;
   const label = field.getAttribute("aria-label") ?? field.labels?.[0]?.textContent?.trim();
+  if (validity.customError) return field.validationMessage;
   if (validity.valueMissing) return field instanceof HTMLInputElement && field.type === "checkbox"
     ? "Confirm the required checkbox to continue."
     : label ? label + " is required." : "Complete the required field.";

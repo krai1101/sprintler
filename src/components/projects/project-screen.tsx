@@ -94,7 +94,17 @@ export function ProjectScreen({ initial, preferredView, viewerName }: {
   const scopedRows = view === "board" && project.kind === "scrum"
     ? rows.filter((issue) => issue.sprintId === active?.id)
     : rows;
-  const visibleIssues = view === "board" ? boardMoves.reduce(previewBoardMove, scopedRows) : scopedRows;
+  const visibleIssues = view === "board"
+    ? boardMoves.reduce(previewBoardMove, scopedRows).filter((issue) => !filters.status || issue.statusId === filters.status)
+    : scopedRows;
+  const baseBoardTotals = planning.data?.pages[0]?.statusTotals;
+  let boardTotals = baseBoardTotals;
+  if (baseBoardTotals && boardMoves.length) {
+    const optimisticTotals = { ...baseBoardTotals };
+    for (const { statusId } of scopedRows) optimisticTotals[statusId] = (optimisticTotals[statusId] ?? 0) - 1;
+    for (const { statusId } of visibleIssues) optimisticTotals[statusId] = (optimisticTotals[statusId] ?? 0) + 1;
+    boardTotals = optimisticTotals;
+  }
   const activeTotal = active ? data.planningTotals.find(({ sprintId }) => sprintId === active.id) : undefined;
   const completeCount = activeTotal?.done ?? 0;
   const sprintIssueCount = activeTotal?.count ?? 0;
@@ -349,7 +359,8 @@ export function ProjectScreen({ initial, preferredView, viewerName }: {
                   <h2 className="font-semibold">The board opens when a sprint starts</h2>
                   <p className="text-muted-foreground">Use the backlog to add issues and get the next sprint ready.</p>
                   <Button variant="outline" size="sm" onClick={() => changeView("backlog")}>Go to backlog</Button>
-                </section> : planning.data && <Board data={data} issues={visibleIssues} disabled={readOnly} pending={pending} actions={issueActions}
+                </section> : planning.data && <Board data={data} issues={visibleIssues} statusTotals={boardTotals}
+                  partial={planning.hasNextPage} disabled={readOnly} pending={pending} actions={issueActions}
                   create={(statusId) => setIssueDialog({ statusId, sprintId: active?.id })}
                   move={moveBoardIssue} />}
               </>

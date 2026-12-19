@@ -1,4 +1,4 @@
-﻿import "server-only";
+import "server-only";
 
 import { and, asc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -30,14 +30,14 @@ export function listSpaceIssueTypes(workspaceId: string, projectIds: string[], d
 }
 
 export async function listProjectIssueTypes(workspaceId: string, projectId: string, db: Database | Transaction = getDatabase()) {
-  const [organization, local] = await Promise.all([
-    listOrganizationIssueTypes(workspaceId, db), listSpaceIssueTypes(workspaceId, [projectId], db),
-  ]);
+  const organization = await listOrganizationIssueTypes(workspaceId, db);
+  const local = await listSpaceIssueTypes(workspaceId, [projectId], db);
   return [...local, ...organization];
 }
 
 export async function listOrganizationIssueTypes(workspaceId: string, db: Database | Transaction = getDatabase()): Promise<IssueTypeDefinition[]> {
-  const [starters, custom] = await Promise.all([organizationStarters(workspaceId, db), listCustomTypes(workspaceId, db)]);
+  const starters = await organizationStarters(workspaceId, db);
+  const custom = await listCustomTypes(workspaceId, db);
   return [...starters, ...custom];
 }
 
@@ -167,10 +167,10 @@ function existingStarter(type: IssueType, workspaceId: string, { name, descripti
 
 export function changeIssueType(userId: string, workspaceId: string, change: Change) {
   return getDatabase().transaction(async (tx) => {
-    requireAdmin((await workspaceAccess(userId, workspaceId, tx)).role);
-    await requireWorkspaceWrite(workspaceId, tx);
     // Starter names and custom names share one namespace.
     await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, workspaceId)).for("update");
+    requireAdmin((await workspaceAccess(userId, workspaceId, tx)).role);
+    await requireWorkspaceWrite(workspaceId, tx);
     await changeCatalogEntry(tx, workspaceId, change);
   });
 }

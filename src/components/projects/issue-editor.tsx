@@ -10,7 +10,7 @@ import { useContext, useEffect, useId, useRef, useState, type FormEvent, type Re
 import { WorkspaceSidebarControls } from "@/components/workspace-sidebar-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SelectOptions } from "@/components/ui/select";
 import { LoadingStatus, Spinner } from "@/components/ui/spinner";
@@ -112,8 +112,9 @@ function Fields({ data, record, target, typeControl }: {
   );
 }
 
-export function CreateIssueDialog({ data, target, close, mutate }: {
-  data: ProjectData; target: CreateTarget; close: () => void; mutate: ProjectMutation;
+export function CreateIssueDialog({ data, target, close, mutate, pendingContent }: {
+  data?: ProjectData; target: CreateTarget; close: () => void; mutate: ProjectMutation;
+  pendingContent?: { spaceName: string; body: ReactNode };
 }) {
   const [labels, setLabels] = useState<IssueTypeDefinition[]>([]);
   const [title, setTitle] = useState("");
@@ -123,13 +124,14 @@ export function CreateIssueDialog({ data, target, close, mutate }: {
   const titleInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const sprintName = data.sprints.find((sprint) => sprint.id === target.sprintId)?.name;
-  const destination = data.project.kind === "scrum" ? sprintName ?? "Backlog" : undefined;
+  const ready = Boolean(data);
+  const sprintName = data?.sprints.find((sprint) => sprint.id === target.sprintId)?.name;
+  const destination = data?.project.kind === "scrum" ? sprintName ?? "Backlog" : undefined;
   const createLabel = target.parentId ? "Create sub-issue" : "Create issue";
 
   useEffect(() => {
-    if (created) titleInput.current?.focus();
-  }, [created]);
+    if (ready) titleInput.current?.focus();
+  }, [created, ready]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -166,11 +168,11 @@ export function CreateIssueDialog({ data, target, close, mutate }: {
         <DialogHeader className="px-5 pt-5 pb-3 pr-12">
           <DialogTitle className="sr-only">{createLabel}</DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="font-medium text-foreground">{data.project.name}</span>
+            <span className="font-medium text-foreground">{data?.project.name ?? pendingContent?.spaceName}</span>
             {destination && <><IconChevronRight aria-hidden className="size-3" />{destination}</>}
           </DialogDescription>
         </DialogHeader>
-        <Form onSubmit={submit} className="grid gap-4">
+        {data ? <Form onSubmit={submit} className="grid gap-4">
           <fieldset disabled={busy} className="grid min-w-0 gap-2 px-5">
             <Input ref={titleInput} appearance="plain" aria-label="Title" name="title" placeholder="Issue title" value={title} onChange={(event) => { setTitle(event.target.value); setCreated(false); }}
               className="h-10 px-0 text-lg font-semibold md:text-lg" maxLength={200} required />
@@ -196,7 +198,7 @@ export function CreateIssueDialog({ data, target, close, mutate }: {
             </div>
             <Button type="submit" size="sm" disabled={busy || !title.trim()} aria-busy={busy} aria-label={createLabel}>{busy ? <Spinner /> : createLabel}</Button>
           </div>
-        </Form>
+        </Form> : <div className="px-5 pb-5">{pendingContent?.body}</div>}
       </DialogContent>
     </Dialog>
   );
@@ -377,29 +379,33 @@ export function IssueScreen({ selection, previewTitle, data, viewerName, backTo,
               <IconChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate font-medium">{identifier}</span>
             </li>
+            {(record || backTo !== "Issues") && <li className="shrink-0">
+              <DropdownMenu>
+                <ActionTooltip label="Issue actions" render={<DropdownMenuTrigger render={
+                  <Button variant="ghost" size="icon-sm" aria-label="Issue actions" disabled={busy}><IconDots className="size-3.5" aria-hidden /></Button>
+                } />} />
+                <DropdownMenuContent align="start">
+                  {record && !readOnly && <DropdownMenuItem onClick={() => { setError(""); setPropertyDraft(record); }}><IconPencil aria-hidden /> Edit properties</DropdownMenuItem>}
+                  {record && <DropdownMenuItem onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(new URL(issuePath(workspaceSlug, spaceKey, record.number, record.title), location.origin).href);
+                      setError("");
+                      setSuccess("Issue link copied.");
+                    } catch {
+                      setError("Could not copy the link. Copy it from the address bar.");
+                    }
+                  }}><IconLink aria-hidden /> Copy issue link</DropdownMenuItem>}
+                  {backTo !== "Issues" && <DropdownMenuItem onClick={close}><IconArrowLeft aria-hidden /> Back to {backTo}</DropdownMenuItem>}
+                  {record && !readOnly && <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onClick={() => { setError(""); setConfirmDelete(true); }}><IconTrash aria-hidden /> Delete issue</DropdownMenuItem>
+                  </>}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>}
           </ol>
         </nav>
-        <div className="flex shrink-0 items-center gap-1">
-          {sidebarControls && <div className="hidden items-center gap-0.5 lg:flex">{sidebarControls.actions}</div>}
-          {backTo !== "Issues" && <ActionTooltip label={"Back to " + backTo} render={
-            <Button variant="ghost" size="icon-sm" aria-label={"Back to " + backTo} disabled={busy} onClick={close}><IconArrowLeft className="size-3.5" aria-hidden /></Button>
-          } />}
-          {record && <>
-          {!readOnly && <DropdownMenu>
-            <ActionTooltip label="Issue actions" render={<DropdownMenuTrigger render={
-              <Button variant="ghost" size="icon-sm" aria-label="Issue actions" disabled={busy}><IconDots className="size-3.5" aria-hidden /></Button>
-            } />} />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => { setError(""); setPropertyDraft(record); }}><IconPencil aria-hidden /> Edit properties</DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onClick={() => { setError(""); setConfirmDelete(true); }}><IconTrash aria-hidden /> Delete issue</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>}
-          <ActionTooltip label="Copy issue link" render={<Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Copy issue link" onClick={async () => {
-            try { await navigator.clipboard.writeText(new URL(issuePath(workspaceSlug, spaceKey, record.number, record.title), location.origin).href); setError(""); setSuccess("Issue link copied."); }
-            catch { setError("Could not copy the link. Copy it from the address bar."); }
-          }}><IconLink className="size-3.5" aria-hidden /></Button>} />
-          </>}
-        </div>
+        {sidebarControls && <div className="hidden shrink-0 items-center gap-0.5 lg:flex">{sidebarControls.actions}</div>}
       </header>
       <div className="relative mx-auto grid w-full max-w-[108rem] gap-5 px-[var(--issue-gutter)] pt-4 pb-12 [--issue-gutter:1.25rem] sm:pt-6 sm:[--issue-gutter:2rem] lg:[--issue-gutter:clamp(2.5rem,6%,6rem)]">
           {loadError && !isFetching && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">{errorMessage(loadError)}<Button variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button></div>}

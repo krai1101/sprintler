@@ -118,9 +118,7 @@ export async function searchIssues(userId: string, projectId: string, input: z.i
   const order = input.view === "board" ? [asc(issue.boardRank), asc(issue.number)]
     : input.view === "backlog" ? [asc(issue.backlogRank), asc(issue.number)]
     : input.view === "issues" ? [desc(issue.createdAt), desc(issue.number)] : [desc(issue.number)];
-  const rows = await db.select({ ...issueSummary, parentTitle: parent.title, assigneeName: assignee.name }).from(issue)
-    .leftJoin(assignee, eq(assignee.id, issue.assigneeId))
-    .leftJoin(parent, and(eq(parent.id, issue.parentId), eq(parent.projectId, issue.projectId))).where(and(
+  const matchingIssues = and(
     eq(issue.projectId, projectId),
     scope,
     input.backlog || input.scope === "backlog" ? isNull(issue.sprintId) : undefined,
@@ -134,10 +132,22 @@ export async function searchIssues(userId: string, projectId: string, input: z.i
       ilike(issue.title, "%" + search.replace(/[\\%_]/g, "\\$&") + "%"),
       validNumber ? eq(issue.number, keySearch) : undefined,
     ) : undefined,
-  )).orderBy(...order).limit(issuePageSize + 1).offset((input.page - 1) * issuePageSize);
+  );
+  const rows = await db.select({ ...issueSummary, parentTitle: parent.title, assigneeName: assignee.name }).from(issue)
+    .leftJoin(assignee, eq(assignee.id, issue.assigneeId))
+    .leftJoin(parent, and(eq(parent.id, issue.parentId), eq(parent.projectId, issue.projectId)))
+    .where(matchingIssues).orderBy(...order).limit(issuePageSize + 1).offset((input.page - 1) * issuePageSize);
   const page = rows.slice(0, issuePageSize);
-  const labels = await labelsById(access.workspaceId, [projectId], page.flatMap((row) => row.labelIds), db);
-  return { issues: assignedLabels(page, labels, projectId), hasNext: rows.length > issuePageSize };
+  const hasNext = rows.length > issuePageSize;
+  const [labels, totals] = await Promise.all([
+    labelsById(access.workspaceId, [projectId], page.flatMap((row) => row.labelIds), db),
+    input.view === "board" && input.page === 1 && hasNext
+      ? db.select({ statusId: issue.statusId, count: sql<number>`count(*)`.mapWith(Number) })
+        .from(issue).where(matchingIssues).groupBy(issue.statusId)
+      : undefined,
+  ]);
+  return { issues: assignedLabels(page, labels, projectId), hasNext,
+    ...(totals && { statusTotals: Object.fromEntries(totals.map(({ statusId, count }) => [statusId, count])) }) };
 }
 
 function issueInProject(projectId: string, identifier: string | number) {

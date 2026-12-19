@@ -2,7 +2,7 @@ import "server-only";
 
 import { parse } from "csv-parse/sync";
 import { stringify } from "csv-stringify/sync";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isActiveIssueType } from "@/lib/issue-catalog";
 import { issueKey, maxCsvImportIssues } from "@/lib/project-types";
@@ -16,6 +16,39 @@ import { createIssues, newIssue } from "./issues";
 import { listStatuses, projectAccess, spaceVisibility, workspaceAccess } from "./projects";
 
 export const csvInput = z.object({ csv: z.string().min(1), preview: z.boolean() }).strict();
+const exportBatchSize = 100;
+const exportSnapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+
+type ExportWriter = (chunk: string) => Promise<void>;
+
+function exportStream(produce: (write: ExportWriter) => Promise<void>) {
+  const stream = new TextEncoderStream();
+  const writer = stream.writable.getWriter();
+  void produce((chunk) => writer.write(chunk))
+    .then(() => writer.close())
+    .catch(() => writer.abort(new Error("Export interrupted.")).catch(() => {}));
+  return stream.readable;
+}
+
+async function* exportRows<Row>(page: (after?: Row) => PromiseLike<Row[]>) {
+  let after: Row | undefined;
+  for (;;) {
+    const rows = await page(after);
+    yield* rows;
+    if (rows.length < exportBatchSize) return;
+    after = rows.at(-1);
+  }
+}
+
+async function writeJsonArray(write: ExportWriter, name: string, rows: AsyncIterable<unknown> | Iterable<unknown>) {
+  await write("," + JSON.stringify(name) + ":[");
+  let separator = "";
+  for await (const row of rows) {
+    await write(separator + JSON.stringify(row));
+    separator = ",";
+  }
+  await write("]");
+}
 
 export async function processImport(userId: string, projectId: string, { csv, preview }: z.infer<typeof csvInput>) {
   const access = await projectAccess(userId, projectId);
@@ -56,19 +89,22 @@ export async function processImport(userId: string, projectId: string, { csv, pr
     }
     const labelNames = z.array(z.string().trim().min(1)).safeParse(names);
     let ambiguous = false;
-    const labels = (labelNames.data ?? []).map((value) => {
+    const skippedLabels: string[] = [];
+    const labels = (labelNames.data ?? []).flatMap((value) => {
       const key = value.toLowerCase();
-      const exactId = available.find((item) => item.id === value);
-      if (exactId) return exactId;
-      const matches = available.filter((item) => item.name.toLowerCase() === key);
+      const exactId = definitions.find((item) => item.id === value);
+      const matches = exactId ? [] : available.filter((item) => item.name.toLowerCase() === key);
       if (matches.length > 1) {
         ambiguous = true;
-        return undefined;
+        return [];
       }
-      return matches[0] ?? available.find((item) => item.id === key);
+      const label = exactId ?? matches[0] ?? available.find((item) => item.id === key);
+      if (label && isActiveIssueType(label)) return [label];
+      skippedLabels.push(value);
+      return [];
     });
     const input = newIssue.safeParse({
-      title: row.title, description: row.description ?? "", labelIds: labels.map((label) => label?.id),
+      title: row.title, description: row.description ?? "", labelIds: labels.map((label) => label.id),
       priority: row.priority?.trim().toLowerCase() || "none",
       points: row.points?.trim() ? Number(row.points) : null, statusId,
     });
@@ -76,13 +112,12 @@ export async function processImport(userId: string, projectId: string, { csv, pr
     const message = saved && saved !== "{}" ? "Move the saved answers into the description before importing this row."
       : !labelNames.success ? "Use a label name or a JSON array of label names."
       : ambiguous ? "A label name matches more than one label. Use its ID from a space CSV export."
-      : labels.some((label) => !label) ? "Choose active labels available in this space."
       : !input.success ? input.error.issues[0]?.message ?? "Invalid row."
       : column && !statusId ? "Status does not match a column in this project."
       : undefined;
     if (message) errors.push({ row: number, message });
     else if (input.success) valid.push(input.data);
-    return { row: number, title: (row.title ?? "").slice(0, 200), labels: labels.flatMap((label) => label?.name ?? []), error: message };
+    return { row: number, title: (row.title ?? "").slice(0, 200), labels: labels.map((label) => label.name), skippedLabels, error: message };
   });
 
   if (preview) return { rows, errors, count: valid.length };
@@ -93,48 +128,79 @@ export async function processImport(userId: string, projectId: string, { csv, pr
 
 export async function exportProject(userId: string, projectId: string) {
   const access = await projectAccess(userId, projectId);
-  const [records, labels] = await Promise.all([getDatabase().select({
-    number: issue.number, title: issue.title, description: issue.description,
-    priority: issue.priority, status: status.name, points: issue.points,
-    labelIds: issue.labelIds,
-  }).from(issue).innerJoin(status, eq(status.id, issue.statusId))
-    .where(eq(issue.projectId, projectId)).orderBy(asc(issue.number)), listProjectIssueTypes(access.workspaceId, projectId)]);
-  const byId = new Map(labels.map(({ id, name }) => {
-    const key = name.toLowerCase();
-    const ambiguous = labels.some((other) => other.id !== id && (other.name.toLowerCase() === key || other.id === key));
-    return [id, ambiguous ? id : name];
-  }));
+  const columns = ["key", "title", "description", "labels", "priority", "status", "points"];
+  const csv = { escape_formulas: true, columns };
   return {
     filename: access.key + "-issues.csv",
-    body: stringify(records.map(({ labelIds, ...row }) => ({
-      key: issueKey(access.key, row.number), ...row, description: plainRichText(row.description), labels: JSON.stringify(labelIds.map((id) => byId.get(id) ?? id)),
-    })), {
-      header: true, escape_formulas: true, columns: ["key", "title", "description", "labels", "priority", "status", "points"],
-    }),
+    body: exportStream((write) => getDatabase().transaction(async (tx) => {
+      const labels = await listProjectIssueTypes(access.workspaceId, projectId, tx);
+      const labelIds = new Set(labels.map(({ id }) => id));
+      const names = new Map<string, number>();
+      for (const { name } of labels) {
+        const key = name.toLowerCase();
+        names.set(key, (names.get(key) ?? 0) + 1);
+      }
+      const byId = new Map(labels.map(({ id, name }) => {
+        const key = name.toLowerCase();
+        return [id, (names.get(key) ?? 0) > 1 || (key !== id && labelIds.has(key)) ? id : name];
+      }));
+      await write(stringify([], { ...csv, header: true }));
+      const rows = exportRows<{ number: number; title: string; description: string; priority: string; status: string; points: number | null; labelIds: string[] }>(
+        (after) => tx.select({
+          number: issue.number, title: issue.title, description: issue.description,
+          priority: issue.priority, status: status.name, points: issue.points, labelIds: issue.labelIds,
+        }).from(issue).innerJoin(status, eq(status.id, issue.statusId))
+          .where(and(eq(issue.projectId, projectId), after ? gt(issue.number, after.number) : undefined))
+          .orderBy(asc(issue.number)).limit(exportBatchSize),
+      );
+      for await (const { labelIds: assigned, ...row } of rows) {
+        await write(stringify([{
+          key: issueKey(access.key, row.number), ...row, description: plainRichText(row.description),
+          labels: JSON.stringify(assigned.map((id) => byId.get(id) ?? id)),
+        }], csv));
+      }
+    }, exportSnapshot)),
   };
 }
 
 export async function exportWorkspace(userId: string, workspaceId: string) {
   const access = await workspaceAccess(userId, workspaceId);
   if (access.role !== "owner") throw new ApiError(403, "Only the workspace owner can export workspace data.");
-  return getDatabase().transaction(async (tx) => {
-    const projects = await tx.select().from(project)
-      .where(and(eq(project.workspaceId, workspaceId), spaceVisibility(userId, tx)));
+  return exportStream((write) => getDatabase().transaction(async (tx) => {
+    const scope = and(eq(project.workspaceId, workspaceId), spaceVisibility(userId, tx));
+    const spaceIds = tx.select({ id: project.id }).from(project).where(scope);
+    const issueIds = tx.select({ id: issue.id }).from(issue).where(inArray(issue.projectId, spaceIds));
+    const completedIds = tx.select({ id: sprint.id }).from(sprint)
+      .where(and(inArray(sprint.projectId, spaceIds), eq(sprint.phase, "completed")));
+    const projects = await tx.select().from(project).where(scope);
     const ids = projects.map(({ id }) => id);
-    const statuses = ids.length ? await tx.select().from(status).where(inArray(status.projectId, ids)) : [];
-    const issues = ids.length ? await tx.select().from(issue).where(inArray(issue.projectId, ids)) : [];
-    const sprints = ids.length ? await tx.select().from(sprint).where(inArray(sprint.projectId, ids)) : [];
-    const issueIds = issues.map(({ id }) => id);
-    const completedIds = sprints.filter(({ phase }) => phase === "completed").map(({ id }) => id);
-    const comments = issueIds.length ? await tx.select().from(comment).where(inArray(comment.issueId, issueIds)) : [];
-    const activity = issueIds.length ? await tx.select().from(issueEvent).where(inArray(issueEvent.issueId, issueIds)) : [];
-    const results = completedIds.length ? await tx.select().from(sprintResult).where(inArray(sprintResult.sprintId, completedIds)) : [];
+    await write('{"workspace":' + JSON.stringify({ id: access.id, name: access.name }));
+    await writeJsonArray(write, "projects", projects);
+    await writeJsonArray(write, "statuses", await tx.select().from(status).where(inArray(status.projectId, spaceIds)));
+    await writeJsonArray(write, "issues", exportRows<typeof issue.$inferSelect>((after) => tx.select().from(issue)
+      .where(and(inArray(issue.projectId, spaceIds), after ? gt(issue.id, after.id) : undefined))
+      .orderBy(asc(issue.id)).limit(exportBatchSize)));
+    await writeJsonArray(write, "comments", exportRows<typeof comment.$inferSelect>((after) => tx.select().from(comment)
+      .where(and(inArray(comment.issueId, issueIds), after ? gt(comment.id, after.id) : undefined))
+      .orderBy(asc(comment.id)).limit(exportBatchSize)));
+    await writeJsonArray(write, "activity", exportRows<typeof issueEvent.$inferSelect>((after) => tx.select().from(issueEvent)
+      .where(and(inArray(issueEvent.issueId, issueIds), after ? gt(issueEvent.id, after.id) : undefined))
+      .orderBy(asc(issueEvent.id)).limit(exportBatchSize)));
+    await writeJsonArray(write, "sprints", exportRows<typeof sprint.$inferSelect>((after) => tx.select().from(sprint)
+      .where(and(inArray(sprint.projectId, spaceIds), after ? gt(sprint.id, after.id) : undefined))
+      .orderBy(asc(sprint.id)).limit(exportBatchSize)));
+    await writeJsonArray(write, "results", exportRows<typeof sprintResult.$inferSelect>((after) => tx.select().from(sprintResult)
+      .where(and(inArray(sprintResult.sprintId, completedIds), after
+        ? sql`(${sprintResult.sprintId}, ${sprintResult.issueNumber}) > (${after.sprintId}::uuid, ${after.issueNumber}::integer)`
+        : undefined))
+      .orderBy(asc(sprintResult.sprintId), asc(sprintResult.issueNumber)).limit(exportBatchSize)));
     const issueTypes = await listOrganizationIssueTypes(workspaceId, tx);
-    const spaceLabels = await listSpaceIssueTypes(workspaceId, ids, tx);
-    const legacyTemplates = await listLegacyTemplates(workspaceId, tx);
-    const issueFieldLayouts = await listIssueFieldLayouts(workspaceId, tx);
-    const legacySpaceFieldLayouts = await listLegacySpaceFieldLayouts(ids, tx);
-    return { workspace: { id: access.id, name: access.name }, projects, statuses, issues, comments, activity, sprints, results,
-      issueTypes, spaceLabels, customTypes: issueTypes.filter((type) => type.id !== type.baseType), issueFieldLayouts, legacySpaceFieldLayouts, templates: legacyTemplates };
-  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+    await writeJsonArray(write, "issueTypes", issueTypes);
+    await writeJsonArray(write, "spaceLabels", await listSpaceIssueTypes(workspaceId, ids, tx));
+    await writeJsonArray(write, "customTypes", issueTypes.filter((type) => type.id !== type.baseType));
+    await writeJsonArray(write, "issueFieldLayouts", await listIssueFieldLayouts(workspaceId, tx));
+    await writeJsonArray(write, "legacySpaceFieldLayouts", await listLegacySpaceFieldLayouts(ids, tx));
+    await writeJsonArray(write, "templates", await listLegacyTemplates(workspaceId, tx));
+    await write("}");
+  }, exportSnapshot));
 }

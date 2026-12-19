@@ -9,6 +9,7 @@ import { useSignOut } from "@/components/account-actions";
 import { Brand } from "@/components/brand";
 import { OrganizationMark } from "@/components/organization-mark";
 import { NewProjectButton } from "@/components/projects/project-form";
+import { WorkspaceIssueComposer } from "@/components/projects/workspace-issue-composer";
 import { WorkspaceSearch } from "@/components/workspace-search";
 import { WorkspaceSidebarControls } from "@/components/workspace-sidebar-controls";
 import { Button } from "@/components/ui/button";
@@ -131,6 +132,7 @@ export function WorkspaceShell({ userId, workspace, workspaces, projects, canCre
   const [mobileNavigation, setMobileNavigation] = useState(false);
   const [dragWidth, setDragWidth] = useState<number>();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [composerSpace, setComposerSpace] = useState<Project>();
   const [spaceSearch, setSpaceSearch] = useState("");
   const [spacesExpanded, setSpacesExpanded] = useState(true);
   const storedWidth = useSyncExternalStore(subscribeToSidebarWidth, savedSidebarWidth, () => sidebarDefault);
@@ -217,24 +219,13 @@ export function WorkspaceShell({ userId, workspace, workspaces, projects, canCre
     }
   }
 
-  function createIssue(key: string) {
-    const target = spacePath(workspace.slug, key);
-    if (pathname !== target) {
-      router.push(target + "?create=issue");
-      return;
-    }
-    const url = new URL(window.location.href);
-    url.searchParams.set("create", "issue");
-    if (url.href !== window.location.href) window.history.pushState(null, "", url);
-  }
-
   function issueCreation() {
     if (!canWrite || projects.length === 0) return null;
     const button = <Button variant="outline" size="icon-sm" className="bg-card text-foreground" aria-label="Create issue"
-      onClick={createIn ? () => createIssue(createIn.key) : undefined}><IconEdit className="size-3.5" aria-hidden /></Button>;
+      onClick={createIn ? () => setComposerSpace(createIn) : undefined}><IconEdit className="size-3.5" aria-hidden /></Button>;
     return createIn
       ? <ActionTooltip label="Create issue" render={button} />
-      : <DropdownMenu onOpenChange={(open) => { setCreateMenuOpen(open); if (!open) setSpaceSearch(""); }}>
+      : <DropdownMenu modal={false} onOpenChange={(open) => { setCreateMenuOpen(open); if (!open) setSpaceSearch(""); }}>
         <ActionTooltip label="Create issue" render={<DropdownMenuTrigger render={button} />} />
         <DropdownMenuContent align="end" className="max-h-72 min-w-44 overflow-y-auto">
           <input aria-label="Search spaces" placeholder="Search spaces…" maxLength={100} value={spaceSearch}
@@ -242,7 +233,7 @@ export function WorkspaceShell({ userId, workspace, workspaces, projects, canCre
             onKeyDown={(event) => { if (!["Escape", "Tab", "ArrowDown", "ArrowUp"].includes(event.key)) event.stopPropagation(); }}
             className="mb-1 h-8 w-full rounded-md border bg-background px-2 text-sm" />
           {(spaceQuery ? createChoices.data?.projects ?? [] : projects).map((project) =>
-            <DropdownMenuItem key={project.id} onClick={() => createIssue(project.key)}>{project.name}</DropdownMenuItem>)}
+            <DropdownMenuItem key={project.id} onClick={() => setComposerSpace(project)}>{project.name}</DropdownMenuItem>)}
           {spaceQuery && !createChoices.data?.projects.length && <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
             {createChoices.isError ? "Could not load spaces." : createChoices.isFetching ? "Searching…" : "No matching spaces."}
           </p>}
@@ -358,6 +349,8 @@ export function WorkspaceShell({ userId, workspace, workspaces, projects, canCre
           <WorkspaceSidebarControls.Provider value={inlineIssueControls}>{children}</WorkspaceSidebarControls.Provider>
         </main>
       </div>
+      {composerSpace && <WorkspaceIssueComposer key={composerSpace.id} project={composerSpace} userId={userId}
+        workspaceId={workspace.id} workspaceSlug={workspace.slug} close={() => setComposerSpace(undefined)} />}
     </div>
   );
 }

@@ -25,3 +25,7 @@ Northstar Studio has two sample spaces. **Field Guide** uses Scrum and
 
 Report bugs or suggest features in [GitHub Issues](https://github.com/krai1101/sprintler/issues).
 Pull requests are welcome.
+
+## License
+
+Sprintler is licensed under the [Apache License 2.0](LICENSE).

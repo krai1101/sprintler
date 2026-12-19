@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { ApiError, apiJson, apiResponse, apiUser } from "@/server/api";
-import { readProfile, setProfilePicture } from "@/server/profile";
+import { readProfile, requireProfileWrite, setProfilePicture } from "@/server/profile";
 import { deleteProfilePicture, downloadProfilePicture, uploadedPicture, uploadProfilePicture } from "@/server/profile-picture";
 
 export function GET(request: Request) {
@@ -15,6 +15,7 @@ export function GET(request: Request) {
 export function PUT(request: Request) {
   return apiResponse(async () => {
     const user = await apiUser(request);
+    requireProfileWrite(user.id);
     const image = await uploadProfilePicture(user.id, request);
     let previous: string | null;
     try {

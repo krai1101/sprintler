@@ -12,14 +12,22 @@ export function workspaceQueryKey(userId: string, workspaceId: string) {
 
 export type ProjectQueryScope = Pick<ProjectData, "userId" | "project" | "canWrite">;
 
+export function projectCacheKey(userId: string, workspaceId: string, projectId: string) {
+  return [...workspaceQueryKey(userId, workspaceId), "project", projectId] as const;
+}
+
 export function projectQueryKey({ userId, project, canWrite }: ProjectQueryScope) {
-  return [...workspaceQueryKey(userId, project.workspaceId), "project", project.id, project.role, project.workspaceSlug, canWrite] as const;
+  return [...projectCacheKey(userId, project.workspaceId, project.id), project.role, project.workspaceSlug, canWrite] as const;
 }
 
 export function projectQuery(data: ProjectQueryScope) {
+  return projectSummaryQuery(data.project.id, projectQueryKey(data));
+}
+
+export function projectSummaryQuery(projectId: string, queryKey: readonly unknown[]) {
   return queryOptions({
-    queryKey: projectQueryKey(data),
-    queryFn: () => apiRequest<ProjectData>("/api/projects/" + data.project.id + "?summary=1", { signal: AbortSignal.timeout(20_000) }),
+    queryKey,
+    queryFn: () => apiRequest<ProjectData>("/api/projects/" + projectId + "?summary=1", { signal: AbortSignal.timeout(20_000) }),
   });
 }
 
@@ -52,7 +60,7 @@ export function planningIssuesQuery(data: ProjectData, parameters: string) {
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams(parameters);
       params.set("page", String(pageParam));
-      return apiRequest<{ issues: IssueRow[]; hasNext: boolean }>(`/api/projects/${data.project.id}/issues?${params}`, {
+      return apiRequest<{ issues: IssueRow[]; hasNext: boolean; statusTotals?: Record<string, number> }>(`/api/projects/${data.project.id}/issues?${params}`, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
       });
     },
