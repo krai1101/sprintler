@@ -20,7 +20,7 @@ import { spaceDirectoryKey, spaceOverviewQuery } from "@/lib/settings-queries";
 import { categoryLabels, statusCategories } from "@/lib/project-types";
 import type { ProjectData, ProjectMutation } from "./types";
 
-type ImportPreview = { count: number; errors: { row: number; message: string }[]; rows: { row: number; title: string; labels: string[]; error?: string }[] };
+type ImportPreview = { count: number; errors: { row: number; message: string }[]; rows: { row: number; title: string; labels: string[]; skippedLabels: string[]; error?: string }[] };
 const categoryOptions = statusCategories.map((value) => ({ value, label: categoryLabels[value] }));
 
 type Section = "space" | "workflow" | "transfer";
@@ -151,6 +151,7 @@ function ProjectSettingsForm({ data, section }: {
             {preview.rows.map((row) => <li key={row.row} className="px-3 py-2 text-sm">
               <span className="mr-2 text-xs text-muted-foreground">Row {row.row}</span>{row.title || "Untitled"}
               {row.error && <span className="block text-xs text-destructive">{row.error}</span>}
+              {row.skippedLabels.length > 0 && <span className="block break-words text-xs text-muted-foreground">Unavailable labels will be skipped. {row.skippedLabels.join(", ")}</span>}
             </li>)}
           </ul>
           <Button className="w-fit" disabled={busy || Boolean(preview.errors.length)} onClick={() => run(async () => {

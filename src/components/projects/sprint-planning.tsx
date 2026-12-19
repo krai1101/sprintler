@@ -7,6 +7,7 @@ import { IconCalendarWeek, IconChevronDown, IconChevronRight, IconPlus } from "@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DateField, dateFieldValue } from "@/components/ui/date-field";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -26,7 +27,7 @@ export type SprintDialogMode = { kind: "create" } | { kind: "edit" | "start" | "
 function today(days = 0) {
   const date = new Date();
   date.setDate(date.getDate() + days);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return dateFieldValue(date);
 }
 
 export function SprintDialog({ data, mode, close, mutate, onSuccess }: {
@@ -83,8 +84,8 @@ export function SprintDialog({ data, mode, close, mutate, onSuccess }: {
             <label className="grid gap-1.5 text-sm font-medium">Goal<Textarea name="goal" defaultValue={record?.goal} maxLength={2000} /></label>
           </>}
           {!needResults && <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-sm font-medium">Start date<Input name="startsOn" type="date" required={mode.kind === "start"} defaultValue={record?.startsOn ?? (mode.kind === "start" ? today() : "")} /></label>
-            <label className="grid gap-1.5 text-sm font-medium">End date<Input name="endsOn" type="date" required={mode.kind === "start"} defaultValue={record?.endsOn ?? (mode.kind === "start" ? today(14) : "")} /></label>
+            <DateField name="startsOn" label="Start date" required={mode.kind === "start"} defaultValue={record?.startsOn ?? (mode.kind === "start" ? today() : "")} />
+            <DateField name="endsOn" label="End date" required={mode.kind === "start"} defaultValue={record?.endsOn ?? (mode.kind === "start" ? today(14) : "")} />
           </div>}
           {needResults && loadError && !isFetching
             ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">

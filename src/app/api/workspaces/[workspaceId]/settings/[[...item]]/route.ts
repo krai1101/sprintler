@@ -94,7 +94,8 @@ async function dispatch(request: Request, context: Context) {
   }
   if (section === "export" && !id && request.method === "GET") {
     const data = await exportWorkspace(user.id, workspace);
-    return Response.json(data, { headers: {
+    return new Response(data, { headers: {
+      "content-type": "application/json; charset=utf-8",
       "content-disposition": 'attachment; filename="sprintler-workspace.json"',
       "cache-control": "private, no-store",
     } });

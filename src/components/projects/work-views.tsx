@@ -54,8 +54,9 @@ export function WorkGroupHeader({ title, icon, details, actions, disclosure }: {
   </header>;
 }
 
-export function Board({ data, issues, disabled, pending, actions, create, move }: {
+export function Board({ data, issues, statusTotals, partial, disabled, pending, actions, create, move }: {
   data: ProjectData; issues: IssueRow[]; disabled: boolean; pending: boolean; actions: IssueActions;
+  statusTotals?: Record<string, number>; partial: boolean;
   create: (statusId: string) => void; move: (id: string, statusId: string, beforeId: string | null) => void;
 }) {
   const [dragColumn, setDragColumn] = useState("");
@@ -105,6 +106,7 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
     <div role="region" aria-label="Issue board" tabIndex={0} className="relative grid min-h-32 w-full min-w-0 flex-1 auto-cols-[min(82vw,19rem)] grid-flow-col grid-rows-[minmax(0,1fr)] items-start gap-2.5 overflow-x-auto overflow-y-hidden pb-1 focus-visible:outline-2 focus-visible:outline-ring sm:auto-cols-[clamp(17rem,calc((100%_-_1.25rem)/3),22rem)]">
       {data.statuses.filter(({ id }) => !hiddenIds.has(id)).map((column) => {
         const rows = issuesByStatus.get(column.id) ?? [];
+        const total = Math.max(rows.length, statusTotals?.[column.id] ?? 0);
         return (
           <section
             key={column.id}
@@ -116,7 +118,9 @@ export function Board({ data, issues, disabled, pending, actions, create, move }
             <header className="flex min-h-12 shrink-0 items-center gap-2 px-3">
               <IssueStatusMark category={column.category} name={column.name} decorative className="shrink-0" />
               <h3 className="min-w-0 truncate font-medium">{column.name}</h3>
-              <span className="text-xs tabular-nums text-muted-foreground" aria-label={rows.length + " issues"}>{rows.length}</span>
+              <span className="text-xs tabular-nums text-muted-foreground" aria-label={total + (partial && !statusTotals ? " issues loaded" : " issues")}>
+                {total}{partial && !statusTotals ? " loaded" : ""}
+              </span>
               <div className="ml-auto flex items-center gap-0.5">
                 <DropdownMenu>
                   <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={column.name + " column options"} />}><IconDots className="size-3.5" aria-hidden /></DropdownMenuTrigger>

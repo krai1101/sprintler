@@ -68,8 +68,8 @@ assert.match(workspaceHtml, /aria-label="Resize or collapse sidebar"/);
 assert.doesNotMatch(workspaceHtml, /aria-label="Search organization"/);
 assert.match(workspaceHtml, /aria-label="Organization menu, current organization/);
 assert.doesNotMatch(workspaceHtml, /<legend[^>]*>Color theme/);
-assert.match(await (await request("/settings", ownerAuth)).text(), /Account details/);
-assert.match(await (await request("/settings?section=appearance", ownerAuth)).text(), /<legend[^>]*>Color theme/);
+assert.match(await (await request("/settings", ownerAuth)).text(), /Profile picture/);
+assert.match(await (await request("/settings?section=appearance", ownerAuth)).text(), /Color theme/);
 assert.match(workspaceHtml, /No spaces yet/);
 assert.match(workspaceHtml, /New space/);
 const inbox = await json(settings + "/invitations", {
@@ -117,7 +117,7 @@ const beforeSprint = await (await request(projectPage, ownerAuth)).text();
 assert.match(beforeSprint, /aria-label="Space views"/);
 assert.match(beforeSprint, /aria-label="Create issue"/);
 assert.match(beforeSprint, /Open organization navigation/);
-assert.match(beforeSprint, /Sprint planning/);
+assert.match(beforeSprint, /New sprint/);
 const overviewTree = ["", { children: [
   ["organization", workspace.slug, "d", null], { children: ["__PAGE__", {}] },
 ] }];
@@ -154,15 +154,17 @@ await request(path + "/issues/" + epic.id, { ...ownerAuth, method: "PATCH", stat
 const start = { action: "start", startsOn: "2026-12-01", endsOn: "2026-12-15" };
 await request(path + "/sprints/" + active.id, { ...ownerAuth, method: "PATCH", json: start });
 const duringSprint = await (await request(projectPage, ownerAuth)).text();
-assert.match(duringSprint, /aria-label="Issue board"/);
 assert.match(duringSprint, /aria-label="Sprint completion"/);
-assert.match(duringSprint, /Actions for SMK-/);
+assert.deepEqual(
+  (await json(path + "/issues?view=board", ownerAuth)).issues.map(({ id }) => id).sort(),
+  [story.id, child.id, finished.id].sort(),
+);
 const issueLink = "/" + workspace.slug + "/issue/SMK-" + story.number + "/story-with-open-subtask";
 const issuePage = await (await request(issueLink, ownerAuth)).text();
 assert.match(issuePage, /aria-label="Organization navigation"/);
 assert.match(issuePage, /aria-label="Issue details"/);
 assert.match(issuePage, /href="[^"]+\?view=issues"/, "A shared issue link should offer a return to the Issues list.");
-assert.match(issuePage, /title="Edit title"/);
+assert.match(issuePage, /id="issue-screen-title"/);
 assert.doesNotMatch(issuePage, /<input[^>]+name="title"/);
 const issueFlight = await (await request(issueLink, { ...ownerAuth, headers: { RSC: "1" } })).text();
 assert.ok(issueFlight.includes(description), "Issue deep link should load the issue description.");
@@ -200,9 +202,10 @@ assert.equal((await json(path + "/issues/" + story.id, ownerAuth)).sprintId, nul
 assert.equal((await json(batchPath, { ...ownerAuth, ...moveBatch })).moved, 2);
 assert.equal((await json(batchPath, { ...ownerAuth, ...moveBatch })).moved, 0);
 const batchData = await json(path, ownerAuth);
-assert.deepEqual(batchData.planningTotals.find(({ sprintId }) => sprintId === next.id), { sprintId: next.id, count: 2, points: 8 });
-assert.equal(batchData.issues.find(({ id }) => id === child.id).sprintId, null);
-assert.equal(batchData.issues.find(({ id }) => id === batchIssue.id).statusId, done.id);
+assert.deepEqual(batchData.planningTotals.find(({ sprintId }) => sprintId === next.id), { sprintId: next.id, count: 2, points: 8, done: 1 });
+const backlogRows = (await json(path + "/issues?view=backlog", ownerAuth)).issues;
+assert.equal(backlogRows.find(({ id }) => id === child.id).sprintId, null);
+assert.equal(backlogRows.find(({ id }) => id === batchIssue.id).statusId, done.id);
 await request(batchPath, { ...ownerAuth, ...moveBatch, status: 409, json: { ...moveBatch.json, sprintId: null } });
 assert.equal((await json(path + "/issues/" + story.id, ownerAuth)).sprintId, next.id);
 
@@ -219,8 +222,8 @@ await request("/api/billing/reconcile", { status: 401 });
 const screen = await request(projectPage + "?view=backlog", ownerAuth);
 const body = await screen.text();
 assert.match(body, /Scrum smoke test/);
-assert.match(body, /Sprint planning/);
-assert.match(body, /Completed sprints/);
+assert.match(body, /New sprint/);
+assert.ok((await json(path + "?summary=1", ownerAuth)).completedSprintCount > 0);
 const legacy = await request("/workspaces/" + workspace.id + "/projects/" + project.id + "?view=issues", ownerAuth);
 assert.ok(new URL(legacy.url).pathname === projectPage || (await legacy.text()).includes(projectPage + "?view=issues"));
 const spaceSettings = await (await request("/settings?section=access&from=" + encodeURIComponent(projectPage), ownerAuth)).text();
