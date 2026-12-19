@@ -3,6 +3,8 @@
 Sprintler is an issue tracker and sprint planner for software teams. Each space
 can use Scrum for sprint planning or Kanban for continuous work.
 
+![Sprintler's Field Guide sprint board with To Do, In Progress, In Review, and Done columns](public/sprintler-board.png)
+
 ## Features
 
 - Scrum backlogs, sprint planning, and completed sprint results.
